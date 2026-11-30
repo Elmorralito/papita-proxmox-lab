@@ -94,6 +94,10 @@ usage_proxmox() {
                    node-affinity rules when resources exist, verify quorum.
                    Prerequisite: corosync-qnetd on the host in misc/cluster/default.qdevice.host
                    (NOT TrueNAS). Edit misc/cluster/default.truenas.nfs.env for export path.
+    setup-k8s-maintenance
+                   Deploy misc/cluster bundle to every online PVE node and install the daily
+                   K8s + PVE HA Manager maintenance cron (/etc/cron.d/papita-k8s-maintenance)
+                   and logrotate rule. Apply k8s-maintenance-rbac.yaml on K8s for pod cleanup.
     setup-monitoring
                    Deploy misc/monitoring (Prometheus/Alertmanager, no secrets; Grafana runs on
                    the QDevice Pi via papita-qdevice-grafana.sh);
