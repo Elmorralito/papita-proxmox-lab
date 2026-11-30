@@ -1,0 +1,50 @@
+# Least-privilege ServiceAccount for daily PVE+K8s maintenance (papita-k8s-ha-maintenance.sh).
+# Apply on the K8s cluster, then mint a long-lived token and store it at /etc/papita/k8s-maintenance.token
+# on the PVE nodes (chmod 0600, never commit):
+#   kubectl apply -f k8s-maintenance-rbac.yaml
+#   kubectl -n kube-system create token papita-k8s-maintenance --duration=8760h
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: papita-k8s-maintenance
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/part-of: papita-proxmox-lab
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: papita-k8s-maintenance
+  labels:
+    app.kubernetes.io/part-of: papita-proxmox-lab
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    # patch: optional uncordon of Ready-but-cordoned workers (ENABLE_K8S_UNCORDON_READY)
+    verbs: ["get", "list", "patch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "delete"]
+  - nonResourceURLs:
+      - "/healthz"
+      - "/healthz/*"
+      - "/readyz"
+      - "/readyz/*"
+      - "/livez"
+      - "/livez/*"
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: papita-k8s-maintenance
+  labels:
+    app.kubernetes.io/part-of: papita-proxmox-lab
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: papita-k8s-maintenance
+subjects:
+  - kind: ServiceAccount
+    name: papita-k8s-maintenance
+    namespace: kube-system

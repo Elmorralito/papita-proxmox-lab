@@ -377,18 +377,74 @@ stop_cluster() {
     return "$ERROR_COUNT"
 }
 
-_deploy_cluster_ha_bundle() {
+_deploy_cluster_ha_bundle_to() {
+    local dest_host="$1"
     local cluster_dir="${PVE_SETUP_DIR}/misc/cluster"
     if [[ ! -d "$cluster_dir" ]]; then
         log "ERROR" "Missing local cluster bundle: ${cluster_dir}"
         exit 255
     fi
-    log "INFO" "Deploying misc/cluster HA bundle to ${TARGET_REMOTE_PATH}/deploy/misc/cluster."
-    ssh "${SSH_COMMON_OPTS[@]}" "$TARGET_USERNAME@$IP_ADDRESS" mkdir -p "${TARGET_REMOTE_PATH}/deploy/misc/cluster"
-    _deploy_tree_via_tar "$cluster_dir" "${TARGET_REMOTE_PATH}/deploy/misc/cluster" \
+    log "INFO" "Deploying misc/cluster bundle to ${dest_host}:${TARGET_REMOTE_PATH}/deploy/misc/cluster."
+    DEPLOY_TAR_HOST="$dest_host" _deploy_tree_via_tar "$cluster_dir" "${TARGET_REMOTE_PATH}/deploy/misc/cluster" \
         __pycache__ '*.pyc'
-    ssh "${SSH_COMMON_OPTS[@]}" "$TARGET_USERNAME@$IP_ADDRESS" \
+    ssh "${SSH_COMMON_OPTS[@]}" "$TARGET_USERNAME@$dest_host" \
         "chmod -R a+rx ${TARGET_REMOTE_PATH}/deploy/misc/cluster && chmod +x ${TARGET_REMOTE_PATH}/deploy/misc/cluster/*.sh"
+}
+
+_deploy_cluster_ha_bundle() {
+    _deploy_cluster_ha_bundle_to "$IP_ADDRESS"
+}
+
+_pve_cluster_k8s_maint_visitor() {
+    local node_name="$1"
+    log "INFO" "Daily K8s+HA maintenance installed on ${node_name}."
+}
+
+setup_k8s_maintenance() {
+    local local_node cluster_cfg_json node target_host install_script remote_cmd
+
+    if ! local_node=$(get_local_node); then
+        log "ERROR" "Could not determine local Proxmox node (not a cluster member?)."
+        return 255
+    fi
+    log "INFO" "Local cluster node: ${local_node} (SSH entry: ${TARGET_USERNAME}@${IP_ADDRESS})"
+
+    get_cluster_nodes
+    if [[ ${#CLUSTER_NODE_IDS[@]} -eq 0 ]]; then
+        log "ERROR" "No online cluster nodes found."
+        return 255
+    fi
+
+    cluster_cfg_json=$(ssh "${SSH_COMMON_OPTS[@]}" "$TARGET_USERNAME@$IP_ADDRESS" \
+        "pvesh get /cluster/config/nodes --output-format json 2>/dev/null" || true)
+    if [[ -z "$cluster_cfg_json" ]] || ! jq -e . >/dev/null 2>&1 <<<"$cluster_cfg_json"; then
+        log "WARN" "Could not read /cluster/config/nodes JSON; peer SSH may fail."
+        cluster_cfg_json="[]"
+    else
+        cluster_cfg_json=$(jq 'if type == "object" and ((.data | type) == "array") then .data elif type == "array" then . else [] end' <<<"$cluster_cfg_json")
+    fi
+
+    for node in "${CLUSTER_NODE_IDS[@]}"; do
+        if [[ "$node" == "$local_node" ]]; then
+            target_host="$IP_ADDRESS"
+        else
+            target_host=$(_pve_cluster_ring0_addr_for_node "$node" "$cluster_cfg_json")
+            if [[ -z "$target_host" ]]; then
+                log "WARN" "No ring0_addr for ${node}; skipping bundle deploy."
+                continue
+            fi
+        fi
+        _deploy_cluster_ha_bundle_to "$target_host"
+    done
+
+    install_script="${TARGET_REMOTE_PATH}/deploy/misc/cluster/papita-install-k8s-maintenance.sh"
+    remote_cmd="bash ${install_script}"
+    log "INFO" "Installing daily K8s + PVE HA maintenance cron on all online cluster nodes..."
+    _pve_cluster_for_each_remote_ssh "$local_node" "$cluster_cfg_json" "$remote_cmd" \
+        _pve_cluster_k8s_maint_visitor
+
+    log "INFO" "setup-k8s-maintenance completed. Logs: /var/log/papita-k8s-maintenance.log"
+    return 0
 }
 
 setup_cluster_ha() {
@@ -814,6 +870,9 @@ case "$ACTION" in
         ;;
     setup-cluster-ha)
         setup_cluster_ha
+        ;;
+    setup-k8s-maintenance)
+        setup_k8s_maintenance
         ;;
     setup-monitoring)
         setup_monitoring

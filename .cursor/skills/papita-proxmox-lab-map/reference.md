@@ -103,7 +103,11 @@ Last aligned to repo tree (~46 tracked files). Gitignored paths listed separatel
 | `default.truenas.nfs.env`       | TrueNAS NFS + HA group defaults (`172.16.0.236`)              |
 | `qdevice-server-bootstrap.sh`   | Run on QDevice host: install `corosync-qnetd`                 |
 | `papita-node-qdevice-client.sh` | Per PVE node: `corosync-qdevice` + `softdog` (step 18)        |
-| `papita-cluster-quorum-ha.sh`   | Cluster: NFS storage, `pvecm qdevice setup`, HA group         |
+| `papita-cluster-quorum-ha.sh`          | Cluster: NFS storage, `pvecm qdevice setup`, HA group                      |
+| `papita-k8s-ha-maintenance.sh`         | Daily K8s + PVE HA Manager maintenance (api/local): HA recovery, Ready-cordon uncordon, stuck-pod report, stale pod cleanup, TrueNAS JSONL |
+| `papita-install-k8s-maintenance.sh`    | Install maintenance script, `/etc/cron.d/papita-k8s-maintenance`, logrotate |
+| `default.k8s-maintenance.env.example`  | Non-secret defaults for `/etc/default/papita-k8s-maintenance`              |
+| `k8s-maintenance-rbac.yaml`            | Least-privilege K8s SA/ClusterRole (nodes get/list/patch, pods delete, healthz) |
 
 ### `deploy/setup/misc/monitoring/`
 
