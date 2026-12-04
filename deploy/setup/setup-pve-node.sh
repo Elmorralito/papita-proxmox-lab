@@ -107,6 +107,7 @@ PAPITA_TAILSCALE_KEYRING_PATH="/usr/share/keyrings/tailscale-archive-keyring.gpg
 _papita_tailscale_resolve_codename() {
     local wrap_dir="$1"
     local detected candidate
+    # shellcheck source=/dev/null
     detected="$(. /etc/os-release 2>/dev/null; printf '%s' "${VERSION_CODENAME:-}")"
     for candidate in "$detected" trixie bookworm; do
         [[ -n "$candidate" ]] || continue
@@ -933,6 +934,64 @@ tailscale_post_init_sanity_check() {
     return 0
 }
 
+# tailscale up --accept-dns makes tailscaled own /etc/resolv.conf (MagicDNS only). Names
+# outside the tailnet are forwarded to the "system default", which tailscaled reads from
+# /etc/resolv.pre-tailscale-backup.conf. If that file is empty (it was on pve-001: saved
+# when resolv.conf had no nameserver), every public lookup fails (registry-1.docker.io,
+# github.com, ...) and Terraform OCI image pulls break. Seed it with the LAN resolver.
+# Override with PAPITA_LAN_DNS="172.16.0.1 1.1.1.1" and PAPITA_LAN_DNS_SEARCH="lab.example".
+# Idempotent: does nothing when the file already holds a nameserver.
+_papita_tailscale_dns_fallback() {
+    local backup="/etc/resolv.pre-tailscale-backup.conf"
+    local servers="${PAPITA_LAN_DNS:-}"
+    local search="${PAPITA_LAN_DNS_SEARCH:-}"
+    local ns
+
+    if [ -s "$backup" ] && grep -Eq '^[[:space:]]*nameserver[[:space:]]+[^[:space:]]+' "$backup"; then
+        log INFO "Tailscale DNS fallback already set (${backup}); leaving it unchanged."
+        return 0
+    fi
+
+    if [ -z "$servers" ]; then
+        # LAN gateway is the lab resolver (OpenWrt/pfSense at 172.16.0.1).
+        servers="$(ip -4 route show default 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "via") { print $(i + 1); exit }}')"
+    fi
+    if [ -z "$servers" ]; then
+        log WARN "No default gateway found; cannot seed ${backup}. Set PAPITA_LAN_DNS and re-run."
+        return 0
+    fi
+    if [ -z "$search" ]; then
+        search="$(hostname -f 2>/dev/null | cut -s -d. -f2- || true)"
+    fi
+
+    log INFO "Seeding ${backup} with LAN resolver(s): ${servers}"
+    if [ -e "$backup" ]; then
+        cp -a "$backup" "${backup}.empty-$(date +%Y%m%d%H%M%S)" || true
+    fi
+    {
+        if [ -n "$search" ]; then
+            echo "search ${search}"
+        fi
+        for ns in $servers; do
+            echo "nameserver ${ns}"
+        done
+    } >"$backup"
+
+    # Re-render /etc/resolv.conf so tailscaled picks up the fallback. DNS config only; the
+    # tailnet connection (and any SSH session over it) stays up.
+    tailscale set --accept-dns=false >/dev/null 2>&1 || true
+    sleep 1
+    tailscale set --accept-dns=true >/dev/null 2>&1 || log WARN "Could not re-enable tailscale --accept-dns."
+    sleep 2
+
+    if getent hosts registry-1.docker.io >/dev/null 2>&1; then
+        log INFO "Public DNS resolves through Tailscale (registry-1.docker.io)."
+    else
+        log WARN "Public DNS still failing after seeding ${backup}; check /etc/resolv.conf and the LAN resolver."
+    fi
+    return 0
+}
+
 init_tailscale() {
 
     _skip_pve_step 9 "Tailscale initialization" && return 0
@@ -1010,6 +1069,8 @@ init_tailscale() {
         return 1
     }
     log INFO "Tailscale initialized."
+
+    _papita_tailscale_dns_fallback
 
     local confirm_sanity=""
     prompt_until_yn "9.4. QUESTION: Run Tailscale post-init sanity check (status, IP, DNS name)? (y/n): " confirm_sanity
