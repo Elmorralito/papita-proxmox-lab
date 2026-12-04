@@ -116,7 +116,7 @@ Step skip: `_skip_pve_step N` when `START_FROM_STEP > N`. Menu max: `PVE_SETUP_L
 | 6 | chrony NTP (configurable servers) |
 | 7 | `/etc/hosts` cluster peers via `discover_hosts.py` (pre-`pvecm`) |
 | 8 | Tailscale via signed pkgs.tailscale.com apt (GPG + `signed-by`; needs `gnupg`), sysctl, optional cluster.fw / NAT |
-| 9 | `tailscale up` + optional post-init sanity check (9.4) |
+| 9 | `tailscale up` + seeds `/etc/resolv.pre-tailscale-backup.conf` with the LAN resolver if empty + optional post-init sanity check (9.4) |
 | 10 | Post-startup systemd (quorum wait, ceph noout unset, main-node WoL) |
 | 11 | Pre-shutdown systemd (optional `pvesh stopall`, ceph noout set) |
 | 12 | Email (postfix + `pvesh` mailto/mailfrom) |

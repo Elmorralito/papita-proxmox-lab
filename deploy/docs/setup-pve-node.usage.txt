@@ -83,6 +83,10 @@ Failure behavior
   Hostname, tags; tailscale up --accept-dns --ssh --reset.
   9.0: main vs worker — workers skip --advertise-routes (OpenWrt advertises 172.16.0.0/16).
   Main node: route advertisement usually unnecessary; optional fallback in default.lan.routes.list.
+  After tailscale up the script seeds /etc/resolv.pre-tailscale-backup.conf with the LAN
+  resolver (default gateway; override PAPITA_LAN_DNS / PAPITA_LAN_DNS_SEARCH) when that
+  file has no nameserver, then re-renders resolv.conf. Without it, MagicDNS has no upstream
+  and public names (registry-1.docker.io, github.com) fail to resolve on that node.
   Optional 9.4: post-init sanity (status, IPv4, MagicDNS, admin-console reminders).
 
 --- Tailscale topology (this lab) ---
