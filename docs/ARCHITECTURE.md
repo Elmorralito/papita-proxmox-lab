@@ -1,6 +1,6 @@
 # Papita Proxmox Lab — Architecture
 
-Operator-facing description of the **current** end state for cluster `pvecm-oldtimers`: Proxmox VE nodes, HA/QDevice, OpenWrt (LAN / Tailscale subnet router), optional pfSense VM, and TrueNAS NFS shared storage.
+Operator-facing description of the **current** end state for cluster `pvecm-oldtimers`: Proxmox VE nodes, HA/QDevice, OpenWrt (LAN / Tailscale subnet router), and TrueNAS NFS shared storage.
 
 Runbooks and troubleshooting live in [TIPSNTRICKS.md](./TIPSNTRICKS.md). Network diagram: [Diagrams.drawio](./Diagrams.drawio). Deploy automation: `deploy/` (see `.cursor/rules/repo-map.mdc`).
 
@@ -19,15 +19,16 @@ Workstation (Tailscale / LAN)
 LAN 172.16.0.0/16  ◄── OpenWrt LAN (gateway 172.16.0.1)
 ```
 
-| Role | Host / ID | Notes |
-|------|-----------|--------|
-| PVE cluster | `pvecm-oldtimers` | Corosync on LAN `ring0` |
-| PVE nodes | `pve-001` … `pve-004` | LAN `.101`–`.104` |
-| LAN / Tailscale router | OpenWrt `openwrt-pi` | Advertises `172.16.0.0/16`; managed via `openwrt-mcp` |
-| Legacy firewall VM | VM `100` `pfSense-FW001` | Optional; `local-lvm` on `pve-001` |
-| Shared storage | TrueNAS `172.16.0.236` | Pool `main_data_storage` → NFS |
-| QDevice | `172.16.0.99` | `corosync-qnetd` + Grafana (guardrailed) — **not** TrueNAS |
-| Metrics | CT `231` `172.16.20.11` | Prometheus `:9090`, Alertmanager `:9093` |
+| Role                      | Host / ID                        | Notes                                                                                                                     |
+| ------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| PVE cluster               | `pvecm-oldtimers`                | Corosync on LAN `ring0`                                                                                                   |
+| PVE nodes                 | `pve-001`, `pve-003`, `pve-004`  | LAN `.101`, `.103`, `.104` (`pve-002` retired)                                                                            |
+| LAN / Tailscale router    | OpenWrt `openwrt-pi`             | Advertises `172.16.0.0/16`; managed via `openwrt-mcp`                                                                     |
+| Shared storage            | TrueNAS `172.16.0.236`           | Pool `main_data_storage` → NFS                                                                                            |
+| QDevice                   | `172.16.0.99`                    | `corosync-qnetd` + Grafana (guardrailed) — **not** TrueNAS                                                                |
+| Postgres (core)           | CT `230` `172.16.20.10`          | `misc-core-postgres` (`2c / 4 GiB`, `truenas-nfs-main` on `pve-001`)                                                      |
+| Metrics                   | CT `231` `172.16.20.11`          | Prometheus `:9090`, Alertmanager `:9093` (`4c / 8 GiB`, `pve-001`)                                                        |
+| CI runner                 | CT `232` `172.16.20.12`          | `papita-lab-runner` self-hosted GHA runner (`2c / 2 GiB`, `local-lvm` on `pve-001`)                                       |
 | AI inference (bare metal) | `barely-ai-agent` `172.16.0.105` | FinSentQwen-14B (`Qwen3-14B` + LoRA) llama.cpp `:8080` (GPU) + Kev-0.8B `:8009` (CPU); see `deploy/setup/misc/barely-ai/` |
 
 ---
@@ -36,44 +37,38 @@ LAN 172.16.0.0/16  ◄── OpenWrt LAN (gateway 172.16.0.1)
 
 ### 2.1 Addressing
 
-| Segment | CIDR / range | Purpose |
-|---------|--------------|---------|
-| Homelab LAN | `172.16.0.0/16` | PVE management, corosync `ring0`, NFS clients, guest LAN |
+| Segment               | CIDR / range      | Purpose                                                                |
+| --------------------- | ----------------- | ---------------------------------------------------------------------- |
+| Homelab LAN           | `172.16.0.0/16`   | PVE management, corosync `ring0`, NFS clients, guest LAN               |
 | Upstream / WAN bridge | `192.168.78.0/24` | Physical uplink (legacy pfSense WAN path; OpenWrt may use its own WAN) |
-| Tailscale CGNAT | `100.64.0.0/10` | Remote admin; OpenWrt advertises `172.16.0.0/16` |
+| Tailscale CGNAT       | `100.64.0.0/10`   | Remote admin; OpenWrt advertises `172.16.0.0/16`                       |
 
 ### 2.2 Proxmox bridges (typical node)
 
 Verified on `pve-001`:
 
-| Bridge | Ports | Address | Role |
-|--------|-------|---------|------|
-| `vmbr0` | `nic1` | node `/16` on `172.16.0.0/16` | Cluster LAN / management / corosync |
-| `vmbr1` | `nic0` | e.g. `192.168.78.137/24` gw `192.168.78.1` | Upstream toward ISP/router |
+| Bridge  | Ports  | Address                                    | Role                                |
+| ------- | ------ | ------------------------------------------ | ----------------------------------- |
+| `vmbr0` | `nic1` | node `/16` on `172.16.0.0/16`              | Cluster LAN / management / corosync |
+| `vmbr1` | `nic0` | e.g. `192.168.78.137/24` gw `192.168.78.1` | Upstream toward ISP/router          |
 
 Node LAN IPs (corosync `ring0_addr`):
 
-| Node | `ring0` / LAN IP |
-|------|------------------|
-| `pve-001` | `172.16.0.101` |
-| `pve-002` | `172.16.0.102` |
-| `pve-003` | `172.16.0.103` |
-| `pve-004` | `172.16.0.104` |
+| Node      | `ring0` / LAN IP |
+| --------- | ---------------- |
+| `pve-001` | `172.16.0.101`   |
+| `pve-003` | `172.16.0.103`   |
+| `pve-004` | `172.16.0.104`   |
+
+_(Retired: `pve-002` / `172.16.0.102` removed from Corosync.)_
 
 TrueNAS NFS server: **`172.16.0.236`** (`default.truenas.nfs.env`). Lab LAN gateway for clients is **`172.16.0.1`** (OpenWrt) — see Tailscale / OpenWrt notes in TIPSNTRICKS.
 
-### 2.3 LAN router and legacy pfSense
+### 2.3 LAN router
 
-**Current:** OpenWrt `openwrt-pi` is the LAN gateway (`172.16.0.1`) and Tailscale subnet router for `172.16.0.0/16`. Agents change its firewall only via `openwrt-mcp`.
+**Current:** OpenWrt `openwrt-pi` is the sole LAN gateway (`172.16.0.1`) and Tailscale subnet router advertising `172.16.0.0/16`. Agents change its firewall only via `openwrt-mcp`.
 
-**Legacy / optional:** VM **100** `pfSense-FW001` (disks on `local-lvm`) may still exist for lab experiments; do not assume it advertises Tailscale routes.
-
-| NIC (pfSense VM) | Bridge | Role |
-|-----|--------|------|
-| `net0` | `vmbr1` | WAN (upstream) |
-| `net1` | `vmbr0` | LAN (`172.16.0.0/16`) |
-
-Disk: `local-lvm:vm-100-disk-0` on `pve-001`. **`onboot=1`**. Not HA-eligible while disks remain local (see §5).
+_(Retired: VM `100` `pfSense-FW001` and VM `101` `Fedora-Testing` were decommissioned and removed from `pve-001`.)_
 
 Tailscale: **OpenWrt** joins the tailnet as the **subnet router** advertising `172.16.0.0/16`. Details: TIPSNTRICKS § Tailscale / OpenWrt.
 
@@ -81,11 +76,11 @@ Tailscale: **OpenWrt** joins the tailnet as the **subnet router** advertising `1
 
 ## 3. Proxmox cluster
 
-| Property | Value |
-|----------|--------|
-| Cluster name | `pvecm-oldtimers` |
-| Members | 4 (`pve-001` … `pve-004`) |
-| Quorum transport | Corosync over LAN (`vmbr0` / `ring0`) |
+| Property          | Value                                                              |
+| ----------------- | ------------------------------------------------------------------ |
+| Cluster name      | `pvecm-oldtimers`                                                  |
+| Members           | 3 (`pve-001`, `pve-003`, `pve-004`; `36 vCPU / 93.16 GiB` raw RAM) |
+| Quorum transport  | Corosync over LAN (`vmbr0` / `ring0`)                              |
 | Main / entry node | `pve-001` (`172.16.0.101`) — common target for `deploy/proxmox.sh` |
 
 Orchestration entrypoints:
@@ -114,38 +109,39 @@ Config overlays:
 
 ### 4.2 QDevice
 
-| Item | Value |
-|------|--------|
-| Host | `172.16.0.99` |
-| Service | `corosync-qnetd` |
+| Item      | Value                                                   |
+| --------- | ------------------------------------------------------- |
+| Host      | `172.16.0.99`                                           |
+| Service   | `corosync-qnetd`                                        |
 | Bootstrap | `deploy/setup/misc/cluster/qdevice-server-bootstrap.sh` |
-| Clients | `corosync-qdevice` on each PVE node |
+| Clients   | `corosync-qdevice` on each PVE node                     |
 
 **Do not** run QDevice on TrueNAS (`172.16.0.236`). TrueNAS is NFS (and Scrutiny) only. The QDevice Pi may also host Grafana with cgroup/nice guardrails so `corosync-qnetd` stays privileged.
 
-Quorum math (4 PVE + QDevice): 5 votes → quorum 3 → cluster can remain quorate with **2 PVE nodes + QDevice**. Confirm live with SSH `pvecm status` (REST `pve_cluster_health` is approximate only).
+Quorum math (3 PVE + QDevice): 4 votes → quorum 3 → cluster stays quorate with **2 PVE nodes + QDevice**. Confirm live with SSH `pvecm status` (REST `pve_cluster_health` is approximate only).
 
 ### 4.3 HA group
 
-| Setting | Value (from `default.truenas.nfs.env`) |
-|---------|----------------------------------------|
-| Rule / group name | `papita-ha` |
-| `HA_NODES` | `pve-001,pve-003,pve-002,pve-004` |
-| `HA_AUTO_ENROLL_NFS_GUESTS` | `0` |
+| Setting                     | Value (from `default.truenas.nfs.env`)                                                                                      |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Rule / group name           | `papita-ha`                                                                                                                 |
+| `HA_NODES`                  | `pve-001,pve-003,pve-004`                                                                                                   |
+| `HA_AUTO_ENROLL_NFS_GUESTS` | `0`                                                                                                                         |
 | `HA_SHUTDOWN_POLICY`        | `freeze` — HA guests are not recovered elsewhere on node shutdown/reboot; required by MCP power tools (`pve_get_ha_status`) |
 
-Auto-enroll is **off**: guests on `local` / `local-lvm` (pfSense **100**, Fedora **101**) must **not** be HA-enrolled until disks move to shared NFS.
+Auto-enroll is **off**: guests on `local` / `local-lvm` (`CT 232` `papita-lab-runner`, `VM 242` `k8s-cp-01`) must **not** be HA-enrolled while disks remain node-local.
 
 ---
 
-## 5. Guests (current)
+## 5. Guests (non-k8s keepers & inventory)
 
-| VMID | Name | Node | Storage | HA |
-|------|------|------|---------|-----|
-| 100 | `pfSense-FW001` | `pve-001` | `local-lvm` | No — keep local; critical path firewall |
-| 101 | `Fedora-Testing` | `pve-001` | `local-lvm` | No |
+| VMID | Name                 | Type | Node      | Storage            | HA                     | Notes                                                                                    |
+| ---- | -------------------- | ---- | --------- | ------------------ | ---------------------- | ---------------------------------------------------------------------------------------- |
+| 230  | `misc-core-postgres` | LXC  | `pve-001` | `truenas-nfs-main` | Yes (`max_relocate=3`) | Core Postgres 18 (`2c / 4 GiB`, `172.16.20.10`, Terraform `stacks/misc-core`)            |
+| 231  | `k8s-monitor`        | LXC  | `pve-001` | `truenas-nfs-main` | Yes (`max_relocate=3`) | Prometheus + Alertmanager (`4c / 8 GiB`, `172.16.20.11`, Terraform `stacks/k8s-monitor`) |
+| 232  | `papita-lab-runner`  | LXC  | `pve-001` | `local-lvm`        | No                     | Self-hosted GitHub Actions runner (`2c / 2 GiB`, `172.16.20.12`, unmanaged)              |
 
-Future HA guests: place disks on **`truenas-nfs-main`**, then enroll under `papita-ha` (see TIPSNTRICKS Path B).
+_(Retired and removed: VM `100` `pfSense-FW001`, VM `101` `Fedora-Testing`, and unused VM `1001`. Kubernetes guests `242+` are managed via Terraform in `papita-terraform-proxmox-lab` `stacks/k8s-ha`.)_
 
 ---
 
@@ -153,10 +149,10 @@ Future HA guests: place disks on **`truenas-nfs-main`**, then enroll under `papi
 
 ### 6.1 TrueNAS pools
 
-| Pool | Role | Topology (data) | Approx raw size |
-|------|------|-----------------|-----------------|
-| `main_data_storage` | PVE NFS / shared HA capacity | **`mirror-0`** (≈4 TB pair) **+** **`mirror-1`** (≈2 TB pair), striped | ≈5.4 TiB |
-| `core-components` | NAS system / apps | Single disk | ≈0.23 TiB |
+| Pool                | Role                         | Topology (data)                                                        | Approx raw size |
+| ------------------- | ---------------------------- | ---------------------------------------------------------------------- | --------------- |
+| `main_data_storage` | PVE NFS / shared HA capacity | **`mirror-0`** (≈4 TB pair) **+** **`mirror-1`** (≈2 TB pair), striped | ≈5.4 TiB        |
+| `core-components`   | NAS system / apps            | Single disk                                                            | ≈0.23 TiB       |
 
 **History (brief):** former pool `misc_data_storage` was destroyed; its disks became `mirror-1` on `main_data_storage`. CT template data was migrated under `main_data_storage/ct-templates`.
 
@@ -164,11 +160,11 @@ Future HA guests: place disks on **`truenas-nfs-main`**, then enroll under `papi
 
 Server: **`172.16.0.236`**. Options (PVE): `vers=4.1,hard,nconnect=4`.
 
-| Export path | PVE storage ID | Content | Purpose |
-|-------------|----------------|---------|---------|
-| `/mnt/main_data_storage` | `truenas-nfs-main` | `images,rootdir` | VM / LXC disks (HA-capable) |
+| Export path                           | PVE storage ID      | Content                      | Purpose                                             |
+| ------------------------------------- | ------------------- | ---------------------------- | --------------------------------------------------- |
+| `/mnt/main_data_storage`              | `truenas-nfs-main`  | `images,rootdir`             | VM / LXC disks (HA-capable)                         |
 | `/mnt/main_data_storage/ct-templates` | `truenas-nfs-media` | `iso,vztmpl,import,snippets` | ISOs, CT templates, OCI import, cloud-init snippets |
-| `/mnt/main_data_storage/logs` | `truenas-nfs-logs` | `backup` | Backup / dump target |
+| `/mnt/main_data_storage/logs`         | `truenas-nfs-logs`  | `backup`                     | Backup / dump target                                |
 
 Source of truth for IDs and content types: `deploy/setup/misc/cluster/default.truenas.nfs.env`.
 
@@ -176,12 +172,12 @@ Source of truth for IDs and content types: `deploy/setup/misc/cluster/default.tr
 
 ### 6.3 Node-local storage
 
-| Storage | Type | Content | Shared |
-|---------|------|---------|--------|
-| `local-lvm` | LVM-thin | `images,rootdir` | No |
-| `local` | dir `/var/lib/vz` | `iso,vztmpl,import,backup` | No |
+| Storage     | Type              | Content                    | Shared |
+| ----------- | ----------------- | -------------------------- | ------ |
+| `local-lvm` | LVM-thin          | `images,rootdir`           | No     |
+| `local`     | dir `/var/lib/vz` | `iso,vztmpl,import,backup` | No     |
 
-Use local for OS install scratch and for guests that must not migrate (pfSense today). Prefer `truenas-nfs-media` for ISO/CT/OCI library; prefer `truenas-nfs-main` for HA volume disks.
+Use local for OS install scratch and for guests that must not migrate (`CT 232` `papita-lab-runner`, `VM 242` `k8s-cp-01`). Prefer `truenas-nfs-media` for ISO/CT/OCI library; prefer `truenas-nfs-main` for HA volume disks.
 
 ### 6.4 Cursor MCP (TrueNAS)
 
@@ -201,41 +197,41 @@ Package `mcp/truenas-mcp` — pool/dataset/NFS reads and gated writes. Does **no
 
 ## 8. Last verified state (live)
 
-Re-checked against Proxmox REST + TrueNAS WebSocket APIs on **2026-09-19** (workstation → cluster/`truenas-ha-scale` MagicDNS). Treat this as the snapshot that `@docs/ARCHITECTURE.md` was aligned to.
+Re-checked against Proxmox REST APIs on **2026-12-04** (`proxmox-ve-mcp`). Historical storage cutover log from `2026-09-19` is preserved in §9.
 
 ### 8.1 Cluster / guests
 
-| Check | Result |
-|-------|--------|
-| Cluster | `pvecm-oldtimers`, **4** nodes, **quorate** (`quorate=1` via `/cluster/status`) |
-| Nodes online | `pve-001` `.101`, `pve-002` `.102`, `pve-003` `.103`, `pve-004` `.104` |
-| VM 100 `pfSense-FW001` | `pve-001`, **running**, disk `local-lvm` |
-| VM 101 `Fedora-Testing` | `pve-001`, **running**, disk `local-lvm` |
+| Check                | Result                                                                                                          |
+| -------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Cluster              | `pvecm-oldtimers`, **3** nodes, **quorate** (`quorate=1` via `/cluster/status`)                                 |
+| Nodes online         | `pve-001` `.101` (`12c / 31.04 GiB`), `pve-003` `.103` (`16c / 31.09 GiB`), `pve-004` `.104` (`8c / 31.03 GiB`) |
+| Keepers on `pve-001` | `CT 230` (`misc-core-postgres`), `CT 231` (`k8s-monitor`), `CT 232` (`papita-lab-runner`)                       |
+| Retired guests       | `VM 100` (`pfSense-FW001`), `VM 101` (`Fedora-Testing`) absent; `pve-002` removed                               |
 
 True `pvecm` / QDevice vote detail still requires SSH (`pvecm status`) — not fully exposed on REST.
 
 ### 8.2 PVE storage (active)
 
-| Storage ID | Type | Export / path | Content | Shared | `pve-001` status |
-|------------|------|---------------|---------|--------|------------------|
-| `truenas-nfs-main` | nfs | `172.16.0.236:/mnt/main_data_storage` | `images,rootdir` | yes | active; ≈**5.31 TiB** free (capacity snapshot; re-check live) |
-| `truenas-nfs-media` | nfs | `…:/mnt/main_data_storage/ct-templates` | `iso,vztmpl,import` | yes | active; ≈124 MiB used (CT template) |
-| `truenas-nfs-logs` | nfs | `…:/mnt/main_data_storage/logs` | `backup` | yes | active |
-| `local-lvm` | lvmthin | (per node) | `images,rootdir` | no | — |
-| `local` | dir | `/var/lib/vz` | `iso,vztmpl,import,backup` | no | — |
+| Storage ID          | Type    | Export / path                           | Content                    | Shared | `pve-001` status                                              |
+| ------------------- | ------- | --------------------------------------- | -------------------------- | ------ | ------------------------------------------------------------- |
+| `truenas-nfs-main`  | nfs     | `172.16.0.236:/mnt/main_data_storage`   | `images,rootdir`           | yes    | active; ≈**5.31 TiB** free (capacity snapshot; re-check live) |
+| `truenas-nfs-media` | nfs     | `…:/mnt/main_data_storage/ct-templates` | `iso,vztmpl,import`        | yes    | active; ≈124 MiB used (CT template)                           |
+| `truenas-nfs-logs`  | nfs     | `…:/mnt/main_data_storage/logs`         | `backup`                   | yes    | active                                                        |
+| `local-lvm`         | lvmthin | (per node)                              | `images,rootdir`           | no     | —                                                             |
+| `local`             | dir     | `/var/lib/vz`                           | `iso,vztmpl,import,backup` | no     | —                                                             |
 
 **Retired IDs confirmed absent:** `truenas-nfs-misc-*`, `truenas-nfs-templates`, `truenas-nfs-oci`.
 
 ### 8.3 TrueNAS pools / NFS
 
-| Check | Result |
-|-------|--------|
-| `misc_data_storage` | **Gone** (destroyed) |
+| Check               | Result                                                                    |
+| ------------------- | ------------------------------------------------------------------------- |
+| `misc_data_storage` | **Gone** (destroyed)                                                      |
 | `main_data_storage` | ONLINE / healthy; **mirror-0** (`sdf`+`sdg`) + **mirror-1** (`sde`+`sdc`) |
-| Pool size | ≈5.44 TiB raw (API `size` ≈ 5.98×10¹² bytes) |
-| Datasets | `ct-templates` (~124 MiB), `logs`, `oci-images` (empty placeholder) |
-| NFS exports | `/mnt/main_data_storage`, `…/ct-templates`, `…/logs` |
-| NFS hosts ACL | `.101`–`.104` usable (write verified on `.103` 2026-09-23) |
+| Pool size           | ≈5.44 TiB raw (API `size` ≈ 5.98×10¹² bytes)                              |
+| Datasets            | `ct-templates` (~124 MiB), `logs`, `oci-images` (empty placeholder)       |
+| NFS exports         | `/mnt/main_data_storage`, `…/ct-templates`, `…/logs`                      |
+| NFS hosts ACL       | `.101`–`.104` usable (write verified on `.103` 2026-09-23)                |
 
 Repo overlay matches live IDs: `deploy/setup/misc/cluster/default.truenas.nfs.env`.
 
@@ -247,14 +243,14 @@ Work performed to reach the state in §8. Guests **100/101 were not migrated**; 
 
 ### 9.1 Before → after
 
-| Area | Before | After (current) |
-|------|--------|-----------------|
-| TrueNAS data pools for PVE | `main_data_storage` (~3.5 TiB usable, single 4 TB mirror) **+** `misc_data_storage` (~1.76 TiB, 2 TB mirror) | **Only** `main_data_storage` with **two** striped mirrors (~5.3 TiB usable on PVE) |
-| Misc pool disks | `sde` + `sdc` in `misc_data_storage` | Same disks as **`mirror-1`** on `main_data_storage` |
-| PVE volume NFS | `truenas-nfs-main` + separate misc volume store (`truenas-nfs-misc-images`, content later `images,rootdir`) | **`truenas-nfs-main` only** for VM/LXC volumes (grown with pool) |
-| PVE media NFS | Split: misc ISO / templates / OCI / logs IDs; then temporary `truenas-nfs-templates` + `truenas-nfs-oci` | **`truenas-nfs-media`** (`iso,vztmpl,import`) + **`truenas-nfs-logs`** |
-| CT template | On `misc_data_storage/ct-templates` | On `main_data_storage/ct-templates` (ZFS local replication); still visible via `truenas-nfs-media` |
-| `truenas-nfs-main` free (approx) | ~3.5 TiB | **~5.31 TiB** (validated) |
+| Area                             | Before                                                                                                       | After (current)                                                                                    |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| TrueNAS data pools for PVE       | `main_data_storage` (~3.5 TiB usable, single 4 TB mirror) **+** `misc_data_storage` (~1.76 TiB, 2 TB mirror) | **Only** `main_data_storage` with **two** striped mirrors (~5.3 TiB usable on PVE)                 |
+| Misc pool disks                  | `sde` + `sdc` in `misc_data_storage`                                                                         | Same disks as **`mirror-1`** on `main_data_storage`                                                |
+| PVE volume NFS                   | `truenas-nfs-main` + separate misc volume store (`truenas-nfs-misc-images`, content later `images,rootdir`)  | **`truenas-nfs-main` only** for VM/LXC volumes (grown with pool)                                   |
+| PVE media NFS                    | Split: misc ISO / templates / OCI / logs IDs; then temporary `truenas-nfs-templates` + `truenas-nfs-oci`     | **`truenas-nfs-media`** (`iso,vztmpl,import`) + **`truenas-nfs-logs`**                             |
+| CT template                      | On `misc_data_storage/ct-templates`                                                                          | On `main_data_storage/ct-templates` (ZFS local replication); still visible via `truenas-nfs-media` |
+| `truenas-nfs-main` free (approx) | ~3.5 TiB                                                                                                     | **~5.31 TiB** (validated)                                                                          |
 
 ### 9.2 Steps executed (ordered)
 
@@ -282,15 +278,15 @@ Work performed to reach the state in §8. Guests **100/101 were not migrated**; 
 
 ## 10. Operational notes
 
-| Topic | Guidance |
-|-------|----------|
-| Apply NFS/HA overlays | `./deploy/proxmox.sh setup-cluster-ha --ip-address 172.16.0.101` |
-| True quorum | SSH `pvecm status` — not REST alone |
-| Enroll HA guest | Disks on `truenas-nfs-main` first; leave `HA_AUTO_ENROLL_NFS_GUESTS=0` unless intentional |
-| Expand capacity | Grow `main_data_storage` (larger disks / add vdevs); do not split “free space” across pools via quotas |
-| QDevice vs NFS | Separate hosts: `.99` (qnetd + Grafana) vs `.236` (TrueNAS NFS) |
-| barely-ai-agent | `172.16.0.105` — Qwen `:8080` + Kev `:8009` (Bearer). Host nftables: LAN `172.16.0.0/16` + Tailscale `100.64.0.0/10` only; outbound WAN OK. OpenWrt: no WAN DNAT, TS↔LAN forward; `openwrt-mcp` agent on `openwrt-pi`. Vendored: `deploy/setup/misc/barely-ai/`. Snapshots on `/mnt/ai-snapshots`. |
-| Diagrams / deep runbooks | [Diagrams.drawio](./Diagrams.drawio), [TIPSNTRICKS.md](./TIPSNTRICKS.md) |
+| Topic                    | Guidance                                                                                                                                                                                                                                                                                           |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Apply NFS/HA overlays    | `./deploy/proxmox.sh setup-cluster-ha --ip-address 172.16.0.101`                                                                                                                                                                                                                                   |
+| True quorum              | SSH `pvecm status` — not REST alone                                                                                                                                                                                                                                                                |
+| Enroll HA guest          | Disks on `truenas-nfs-main` first; leave `HA_AUTO_ENROLL_NFS_GUESTS=0` unless intentional                                                                                                                                                                                                          |
+| Expand capacity          | Grow `main_data_storage` (larger disks / add vdevs); do not split “free space” across pools via quotas                                                                                                                                                                                             |
+| QDevice vs NFS           | Separate hosts: `.99` (qnetd + Grafana) vs `.236` (TrueNAS NFS)                                                                                                                                                                                                                                    |
+| barely-ai-agent          | `172.16.0.105` — Qwen `:8080` + Kev `:8009` (Bearer). Host nftables: LAN `172.16.0.0/16` + Tailscale `100.64.0.0/10` only; outbound WAN OK. OpenWrt: no WAN DNAT, TS↔LAN forward; `openwrt-mcp` agent on `openwrt-pi`. Vendored: `deploy/setup/misc/barely-ai/`. Snapshots on `/mnt/ai-snapshots`. |
+| Diagrams / deep runbooks | [Diagrams.drawio](./Diagrams.drawio), [TIPSNTRICKS.md](./TIPSNTRICKS.md)                                                                                                                                                                                                                           |
 
 ---
 
@@ -303,4 +299,4 @@ Work performed to reach the state in §8. Guests **100/101 were not migrated**; 
 
 ---
 
-*Last live validation: 2026-09-19 via PVE/TrueNAS APIs. Re-check `pvecm status` and NFS host ACLs after membership or share changes.*
+_Last live validation: 2026-12-04 via Proxmox REST (`proxmox-ve-mcp`). Re-check `pvecm status` and NFS host ACLs after membership or share changes._

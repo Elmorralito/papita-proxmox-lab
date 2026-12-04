@@ -237,7 +237,7 @@ def main() -> int:
     chat_id = _env("TELEGRAM_CHAT_ID")
     pfsense_ip = _env("PFSENSE_IP", "172.16.0.1")
     truenas_ip = _env("TRUENAS_IP", "172.16.0.236")
-    pve_ips = _parse_ips(_env("PVE_NODE_IPS", "172.16.0.101,172.16.0.102,172.16.0.103"))
+    pve_ips = _parse_ips(_env("PVE_NODE_IPS", "172.16.0.101,172.16.0.103,172.16.0.104"))
     creds_file = _env("UPTIME_KUMA_CREDENTIALS_FILE", "/root/deploy/misc/monitoring/uptime-kuma.credentials")
     # Default verify on for https://; http:// ignores TLS. Opt out with UPTIME_KUMA_SSL_VERIFY=false.
     ssl_verify = _env_bool("UPTIME_KUMA_SSL_VERIFY", default=True)

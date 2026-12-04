@@ -16,6 +16,5 @@
 #
 # truenas  aa:bb:cc:dd:ee:00  172.16.0.100  2049
 # pve-001  aa:bb:cc:dd:ee:01  172.16.0.101  8006
-# pve-002  aa:bb:cc:dd:ee:02  172.16.0.102  8006
 # pve-003  aa:bb:cc:dd:ee:03  172.16.0.103  8006
 # pve-004  aa:bb:cc:dd:ee:04  172.16.0.104  8006
