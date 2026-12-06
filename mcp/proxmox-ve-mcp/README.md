@@ -198,7 +198,7 @@ Many responses include `meta.runbook_ref` pointing to the relevant repo path (se
 
 Write tools return a UPID; set `wait_for_completion=true` to poll task status.
 
-### Power (1 write + 3 destructive — [MCP_POWER_PLAN.md](../../docs/MCP_POWER_PLAN.md))
+### Power & Guest Exec (2 write + 3 destructive — [MCP_POWER_PLAN.md](../../docs/MCP_POWER_PLAN.md))
 
 | Tool                   | Class       | Purpose                                                                                        | Guards                                                                                                                                                                                                                                                      |
 | ---------------------- | ----------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

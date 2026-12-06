@@ -63,8 +63,10 @@ async def test_guest_exec_rejects_shell_before_any_http(init_pve) -> None:
         ["rm", "-rf", "/var/lib/etcd"],
         ["mkfs.ext4", "/dev/sdb"],
         ["systemctl", "--no-pager", "reboot"],
+        ["systemctl", "-H", "localhost", "reboot"],
         ["kubeadm", "reset", "-f"],
         ["python3", "-c", "print(1)"],
+        ["python3.12", "-c", "print(1)"],
         ["env", "ls"],
     ],
 )

@@ -48,6 +48,7 @@ DENIED_EXECUTABLES = frozenset(
     }
 )
 DENIED_PREFIXES = ("mkfs",)
+WRAPPER_PREFIXES = ("python", "perl", "ruby", "php", "lua")
 WRAPPER_EXECUTABLES = frozenset(
     {
         "sh",
@@ -94,7 +95,7 @@ def check_command_allowed(argv: list[str]) -> None:
         ValueError: When the executable or subcommand is denied.
     """
     executable = PurePosixPath(argv[0]).name
-    if executable in WRAPPER_EXECUTABLES:
+    if executable in WRAPPER_EXECUTABLES or executable.startswith(WRAPPER_PREFIXES):
         raise ValueError(
             f"'{executable}' is not allowed: shells, interpreters and wrappers bypass the argv "
             "policy. Use a Bash runbook for that workflow."
@@ -103,9 +104,9 @@ def check_command_allowed(argv: list[str]) -> None:
         raise ValueError(f"'{executable}' is denied by pve_guest_exec (host-destructive command).")
     denied_subs = DENIED_SUBCOMMANDS.get(executable)
     if denied_subs:
-        subcommand = next((arg for arg in argv[1:] if not arg.startswith("-")), None)
-        if subcommand in denied_subs:
-            raise ValueError(f"'{executable} {subcommand}' is denied by pve_guest_exec.")
+        matched_sub = next((arg for arg in argv[1:] if arg in denied_subs), None)
+        if matched_sub is not None:
+            raise ValueError(f"'{executable} {matched_sub}' is denied by pve_guest_exec.")
 
 
 async def _poll_exec(client: Any, node: str, vmid: int, pid: int, timeout_s: float) -> dict[str, Any]:

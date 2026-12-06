@@ -113,11 +113,14 @@ the user-level grant).
 
 > **Per-VM ACL masking note:** In Proxmox ACL evaluation, an explicit ACL entry
 > on `/vms/<vmid>` (even with `-propagate 0`) overrides inherited `/` roles for
-> that token on `/vms/<vmid>`. For example, granting only `MCPGuestAgentExec`
-> on `/vms/242` to `svcpve@pve!cursor` causes `pve_get_guest_config` (`VM.Audit`
-> on `/vms/242`) to return HTTP `403` even though `MCPAgentRead` is granted at `/`.
-> Also assign `MCPAgentRead` (or `MCPAgent`) on `/vms/<vmid>` for that token if
-> guest config reads or power calls on that VM are needed.
+> that principal on `/vms/<vmid>`. When granting only `MCPGuestAgentExec` on
+> `/vms/242` to **user** `svcpve@pve` and token `svcpve@pve!cursor`, the user-level
+> override masks `MCPAgentRead` inherited from `/` on `/vms/242` for **all**
+> `privsep=1` tokens on `svcpve@pve` — hiding `242` from `pve_list_guests` and
+> causing `pve_get_guest_config` (`VM.Audit`) to return HTTP `403`. Also assign
+> `MCPAgentRead` (or `MCPAgent`) on `/vms/<vmid>` to the **user** (and to any
+> token that has an explicit `/vms/<vmid>` entry) so guest listing, config reads,
+> or power calls keep working.
 
 #### Power-capable MCP (node shutdown / WoL — optional)
 
@@ -305,7 +308,7 @@ See [SMOKE_TESTS.md](./SMOKE_TESTS.md) and [../../README.md](../../README.md).
 | HTTP 403 on cluster config / network          | Run `pve_check_token`; assign role to **token** at `/` (step 6)                                                                    |
 | User in group but token still 403             | Privilege separation on — token ACL is separate from group ACL                                                                     |
 | HTTP 403 on `agent/file-read`                 | Need `VM.GuestAgent.FileRead` on `/vms/{vmid}` for **user and token** (privsep ∩); role `MCPGuestAgentFileRead` — not Unrestricted |
-| HTTP 403 (`VM.Audit`) on a VM with per-VM ACL | Explicit `/vms/{vmid}` token ACL masks inherited `/` roles — also grant `MCPAgentRead` on `/vms/{vmid}` to that token              |
+| HTTP 403 (`VM.Audit`) or VM hidden with per-VM ACL | Explicit `/vms/{vmid}` user/token ACL masks inherited `/` roles — also grant `MCPAgentRead` on `/vms/{vmid}` to the user (and token) |
 | Poetry / script errors                        | `./deploy/mcp.sh update`; set `cwd` to repo root                                                                                   |
 | TLS errors                                    | `PVE_VERIFY_SSL=false` only during initial self-signed cert setup                                                                  |
 

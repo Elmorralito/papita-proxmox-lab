@@ -42,12 +42,12 @@ Verified via `proxmox-ve` MCP (`pve_list_nodes`, `pve_cluster_health`, `pve_list
 
 ## 3. PVE Token ACL & MCP Changes (`2026-12-06`)
 
-1. **Cleared `/vms/242`–`/vms/246` ACL overrides:** Removed per-VM `MCPGuestAgentFileRead` entries on `svcpve@pve` and `svcpve@pve!cursor` that masked inherited `VM.Audit`. `pve_list_guests` now returns all `13` guests.
+1. **Cleared `/vms/242`–`/vms/246` ACL overrides:** Removed per-VM `MCPGuestAgentFileRead` entries on `svcpve@pve` and `svcpve@pve!cursor` that masked inherited `VM.Audit` (`243`–`246` and `CT 230` are now visible to `pve_list_guests`).
 2. **Added `pve_guest_exec` in `mcp/proxmox-ve-mcp`:** Bounded write-class tool (`POST /nodes/{node}/qemu/{vmid}/agent/exec` + `exec-status` polling) with `confirm=true`, `reason`, argv-only input (no shell), and a shell/interpreter/destructive-binary denylist. Verified host-key check on `VM 242` (`SHA256:6T55tXo/…`).
 3. **Scoped `MCPGuestAgentExec` + enabled privilege separation:**
    - Created role `MCPGuestAgentExec` with `VM.GuestAgent.Unrestricted` only.
    - Granted `MCPGuestAgentExec` on `/vms/242` (`propagate=0`) to both `svcpve@pve` and `svcpve@pve!cursor` (required because Proxmox computes privilege-separated token rights as the intersection of user and token ACLs).
-   - **Caught ACL masking side-effect:** `pve_get_guest_config` on `VM 242` returns `HTTP 403 (/vms/242, VM.Audit)` because an explicit `/vms/242` ACL entry for `svcpve@pve!cursor` masks `MCPAgentRead` inherited from `/` (grant `MCPAgentRead` on `/vms/242` too if `pve_get_guest_config` on `242` is needed).
+   - **Caught ACL masking side-effect:** Because user `svcpve@pve` has an explicit `/vms/242` ACL entry (`MCPGuestAgentExec` only), it masks `MCPAgentRead` inherited from `/` on `/vms/242` for all `privsep=1` tokens on `svcpve@pve`: `pve_get_guest_config` on `242` returns `HTTP 403 (/vms/242, VM.Audit)` and `pve_list_guests` via `svcpve@pve!antigravity` returns `12` guests (`242` hidden). Grant `MCPAgentRead` on `/vms/242` to user `svcpve@pve` (and to `svcpve@pve!cursor` if `pve_get_guest_config` on `242` is needed).
    - Enabled `privsep=1` on `svcpve@pve!cursor` and `svcpve@pve!antigravity` (pinning `antigravity` to `MCPAgent` + `MCPAgentRead` at `/`, with zero permissions on `/vms/242`).
    - Backups saved on `pve-001`: `/root/acl-backup-20261206-*` and `/root/roles-backup-20261206-*`.
 
