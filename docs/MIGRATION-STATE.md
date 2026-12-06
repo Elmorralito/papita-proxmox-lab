@@ -1,6 +1,6 @@
 # Proxmox Ops & MCP Migration State
 
-**Snapshot:** `2026-12-06 ~22:32 UTC` (`17:32 ET`)
+**Snapshot:** `2026-12-06 ~22:50 UTC` (`17:50 ET`)
 **Tracking epic:** [`papita-terraform-proxmox-lab#127`](https://github.com/Elmorralito/papita-terraform-proxmox-lab/issues/127)
 **Hub migration state:** [`papita-terraform-proxmox-lab/docs/MIGRATION-STATE.md`](https://github.com/Elmorralito/papita-terraform-proxmox-lab/blob/main/docs/MIGRATION-STATE.md)
 **Architecture baseline:** [docs/ARCHITECTURE.md](./ARCHITECTURE.md)
@@ -18,20 +18,25 @@
 
 Verified via `proxmox-ve` MCP (`pve_list_nodes`, `pve_cluster_health`, `pve_list_guests`, `pve_get_ha_status`):
 
-- **Nodes:** `pve-001` (`.101`), `pve-003` (`.103`), `pve-004` (`.104`) — all `online`, `quorate=true`, QDevice `172.16.0.99:5403` `Connected`, HA `shutdown_policy=freeze`.
+- **Nodes & host RAM headroom (`pve_get_node_status`):**
+  - `pve-001` (`.101`): `online`, `31.04 GiB` physical (`10.97 GiB` used, **`20.07 GiB` available**).
+  - `pve-003` (`.103`): `online`, `31.09 GiB` physical (`11.07 GiB` used, **`20.02 GiB` available**). Currently hosts running `243`, `246`, and `249`.
+  - `pve-004` (`.104`): `online`, `31.03 GiB` physical (`6.61 GiB` used, **`24.42 GiB` available**). Currently hosts running `247` and `248`.
+  - All three nodes are `quorate=true`, QDevice `172.16.0.99:5403` `Connected`, HA `shutdown_policy=freeze`.
 - **Keepers (`pve-001`):** `CT 230` (`misc-core-postgres`, `truenas-nfs-main`, `running`), `CT 231` (`k8s-monitor`, `truenas-nfs-main`, `running`), `CT 232` (`papita-lab-runner`, `local-lvm`, `running`). Template `VM 9000` on `pve-001`.
+- **Backup mount (`pve-001`):** `truenas-nfs-logs` (`172.16.0.236:/mnt/main_data_storage/logs`) is mounted at `/mnt/pve/truenas-nfs-logs` (including `papita-k8s-maintenance/`).
 - **Stale guest:** `VM 1001` (`stopped` on `pve-004`, awaiting cleanup).
 
-|  VMID | Guest           | Node (Live)                | PVE Status / Alloc                    | HA State (`pve_get_ha_status`) | K8s / Migration State                                                                                                          |
-| ----: | --------------- | -------------------------- | ------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| `242` | `k8s-cp-01`     | `pve-001`                  | `running`, `2c / 4 GiB` (`local-lvm`) | `started`, `max_relocate=0`    | Sole `etcd` + K8s CP; holds `/var/lib/etcd/pre-phase0-20261206.db` (`18.7 MB`, SHA-256 `c5d3ba5c…01e0`) — off-box copy pending |
-| `243` | `k8s-cp-02`     | `pve-003`                  | `running`, `2c / 4 GiB`               | `started`, `max_relocate=0`    | Removed from `etcd` & K8s (`kubelet` stopped); pending TF destroy                                                              |
-| `244` | `k8s-cp-03`     | `pve-001` (rule `pve-004`) | `stopped`                             | **`error`** (`max_relocate=0`) | Removed from `etcd` & K8s; pending TF destroy                                                                                  |
-| `245` | `k8s-worker-01` | `pve-001`                  | `running`, `4c / 8 GiB`               | `started`, `max_relocate=3`    | K8s `Ready`; pending rolling move `pve-001 → pve-003` + resize `8c / 20 GiB`                                                   |
-| `246` | `k8s-worker-02` | `pve-003`                  | `running`, `4c / 8 GiB`               | `started`, `max_relocate=3`    | K8s `Ready`; pending rolling move `pve-003 → pve-004` + resize `6c / 20 GiB`                                                   |
-| `247` | `k8s-worker-03` | `pve-004`                  | `running`, `6c / 12 GiB`              | `started`, `max_relocate=3`    | Retired from K8s (`kubelet` stopped, Node deleted); pending TF destroy                                                         |
-| `248` | `k8s-worker-04` | `pve-004`                  | `running`, `6c / 12 GiB`              | `started`, `max_relocate=3`    | K8s `SchedulingDisabled` (drained); needs `kubeadm reset` + Node delete before TF destroy                                      |
-| `249` | `k8s-worker-05` | `pve-003`                  | `running`, `6c / 12 GiB`              | `started`, `max_relocate=3`    | K8s `SchedulingDisabled` (drained); needs `kubeadm reset` + Node delete before TF destroy                                      |
+|  VMID | Guest           | Node (Live)                | PVE Status / Alloc                                     | HA State (`pve_get_ha_status`) | K8s / Migration State                                                                                                                             |
+| ----: | --------------- | -------------------------- | ------------------------------------------------------ | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `242` | `k8s-cp-01`     | `pve-001`                  | `running`, `2c / 4 GiB` (`local-lvm`)                  | `started`, `max_relocate=0`    | Sole `etcd` + K8s CP; holds `/var/lib/etcd/pre-phase0-20261206.db` (`18.7 MB`, SHA-256 `c5d3ba5c…01e0`) — off-box copy pending                    |
+| `243` | `k8s-cp-02`     | `pve-003`                  | `running`, `2c / 4 GiB`                                | `started`, `max_relocate=0`    | Removed from `etcd` & K8s (`kubelet` stopped); stop in PVE HA before worker resize, then TF destroy                                               |
+| `244` | `k8s-cp-03`     | `pve-001` (rule `pve-004`) | `stopped`                                              | **`error`** (`max_relocate=0`) | Removed from `etcd` & K8s; pending TF destroy                                                                                                     |
+| `245` | `k8s-worker-01` | `pve-001`                  | `running`, `4c / 8 GiB` (`truenas-nfs-main`, `ubuntu`) | `started`, `max_relocate=3`    | K8s `Ready` (`1714 MiB` req; holds prod singletons); move **second** `pve-001 → pve-003` + resize `8c / 20 GiB` (update HA rule `k8s-worker-245`) |
+| `246` | `k8s-worker-02` | `pve-003`                  | `running`, `4c / 8 GiB` (`truenas-nfs-main`, `ubuntu`) | `started`, `max_relocate=3`    | K8s `Ready` (`1850 MiB` req); move **first** `pve-003 → pve-004` + resize `6c / 20 GiB` (update HA rule `k8s-worker-246`)                         |
+| `247` | `k8s-worker-03` | `pve-004`                  | `running`, `6c / 12 GiB`                               | `started`, `max_relocate=3`    | Retired from K8s (`kubelet` stopped, Node deleted); stop in PVE HA before worker resize, then TF destroy                                          |
+| `248` | `k8s-worker-04` | `pve-004`                  | `running`, `6c / 12 GiB`                               | `started`, `max_relocate=3`    | K8s `SchedulingDisabled` (drained); needs `kubeadm reset` + Node delete + HA stop before worker resize, then TF destroy                           |
+| `249` | `k8s-worker-05` | `pve-003`                  | `running`, `6c / 12 GiB`                               | `started`, `max_relocate=3`    | K8s `SchedulingDisabled` (drained); needs `kubeadm reset` + Node delete + HA stop before worker resize, then TF destroy                           |
 
 ---
 
@@ -42,6 +47,7 @@ Verified via `proxmox-ve` MCP (`pve_list_nodes`, `pve_cluster_health`, `pve_list
 3. **Scoped `MCPGuestAgentExec` + enabled privilege separation:**
    - Created role `MCPGuestAgentExec` with `VM.GuestAgent.Unrestricted` only.
    - Granted `MCPGuestAgentExec` on `/vms/242` (`propagate=0`) to both `svcpve@pve` and `svcpve@pve!cursor` (required because Proxmox computes privilege-separated token rights as the intersection of user and token ACLs).
+   - **Caught ACL masking side-effect:** `pve_get_guest_config` on `VM 242` returns `HTTP 403 (/vms/242, VM.Audit)` because an explicit `/vms/242` ACL entry for `svcpve@pve!cursor` masks `MCPAgentRead` inherited from `/` (grant `MCPAgentRead` on `/vms/242` too if `pve_get_guest_config` on `242` is needed).
    - Enabled `privsep=1` on `svcpve@pve!cursor` and `svcpve@pve!antigravity` (pinning `antigravity` to `MCPAgent` + `MCPAgentRead` at `/`, with zero permissions on `/vms/242`).
    - Backups saved on `pve-001`: `/root/acl-backup-20261206-*` and `/root/roles-backup-20261206-*`.
 
@@ -49,6 +55,6 @@ Verified via `proxmox-ve` MCP (`pve_list_nodes`, `pve_cluster_health`, `pve_list
 
 ## 4. Ops Blockers & Pending Work
 
-1. **Off-box `etcd` snapshot copy:** SSH to `172.16.30.21` (`k8s-cp-01`, `ubuntu`) currently fails `Permission denied (publickey)`; once a public key is added on `VM 242`, copy `/var/lib/etcd/pre-phase0-20261206.db` to `truenas-nfs-logs` (expected SHA-256 `c5d3ba5cf90aaf08f6c75cf89cc93c7f12214f588c76b11c88dfac35066801e0`) and add a recurring snapshot cron.
-2. **Worker `04`/`05` reset & rolling `01`/`02` move+resize:** Note `pve_migrate_guest` is still unimplemented in `mcp/proxmox-ve-mcp` (`docs/TODO.md`), so `qm migrate` / node resize runs via PVE SSH/UI (`pve-001` reachable over Tailscale `pve-cluster-endpoint.tailf1ad0d.ts.net` when direct `172.16.30.101` is unreachable).
+1. **Off-box `etcd` snapshot copy:** `truenas-nfs-logs` is mounted on `pve-001` at `/mnt/pve/truenas-nfs-logs/papita-k8s-maintenance/`, while Mac keys fail `Permission denied (publickey)` for `ubuntu@172.16.30.21` and `ubuntu@172.16.30.32` (and `stacks/k8s-ha/infra/main.tf` references `k8sadmin` / `/home/nkwn/.ssh/id_ed25519.pub` on `CT 232`). Once SSH auth on `VM 242` is resolved, copy `/var/lib/etcd/pre-phase0-20261206.db` to `/mnt/pve/truenas-nfs-logs/papita-k8s-maintenance/` (expected SHA-256 `c5d3ba5cf90aaf08f6c75cf89cc93c7f12214f588c76b11c88dfac35066801e0`) and add a recurring snapshot cron.
+2. **Retire/stop `243`/`247`/`248`/`249` before rolling `246`→`245` move+resize:** `pve-003` (`20.0 GiB` free) and `pve-004` (`24.4 GiB` free) cannot host `20 GiB` workers without overcommit until `243`/`247`/`248`/`249` are stopped. Both `245` and `246` use `truenas-nfs-main` and PVE HA rules (`k8s-worker-245`, `k8s-worker-246`); because `pve_migrate_guest` is still unimplemented (`docs/TODO.md`), coordinate `ha-manager` + `qm migrate` + offline resize via PVE SSH/UI (`pve-001` via Tailscale `pve-cluster-endpoint.tailf1ad0d.ts.net`), moving **`worker-02` (`246`) → `pve-004` first** so `worker-01` (`245`, prod singletons) drains onto a `20 GiB` node.
 3. **Monitoring sync (Phase 1):** Update `deploy/setup/misc/monitoring/k8s-monitor/prometheus/prometheus.yml` to drop `172.16.0.102:9100` and mirror hub `hatchet-lite` + `argocd-*` scrape jobs when Phase 1 lands.
