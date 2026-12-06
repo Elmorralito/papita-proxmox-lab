@@ -253,12 +253,13 @@ Create `mcp-agent@pam` with API token — **do not** use `root@pam`. See [docs/P
 
 ### 7.2 v1 write tools
 
-| Tool                 | Class | PVE endpoint                   | Safety gate                            |
-| -------------------- | ----- | ------------------------------ | -------------------------------------- |
-| `pve_start_guest`    | write | `POST .../status/start`        | `confirm=true` required                |
-| `pve_shutdown_guest` | write | `POST .../status/shutdown`     | `confirm=true` required                |
-| `pve_stopall_guests` | write | `POST /nodes/{node}/stopall`   | `confirm=true` + Ceph runbook warning  |
-| `pve_wake_on_lan`    | write | `POST /nodes/{node}/wakeonlan` | `confirm=true`; online targets skipped |
+| Tool                 | Class | PVE endpoint                                  | Safety gate                                                                           |
+| -------------------- | ----- | --------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `pve_start_guest`    | write | `POST .../status/start`                       | `confirm=true` required                                                               |
+| `pve_shutdown_guest` | write | `POST .../status/shutdown`                    | `confirm=true` required                                                               |
+| `pve_stopall_guests` | write | `POST /nodes/{node}/stopall`                  | `confirm=true` + Ceph runbook warning                                                 |
+| `pve_wake_on_lan`    | write | `POST /nodes/{node}/wakeonlan`                | `confirm=true`; online targets skipped                                                |
+| `pve_guest_exec`     | write | `POST .../agent/exec` + `GET .../exec-status` | `confirm=true` + `reason`; argv-only; shells/interpreters/destructive binaries denied |
 
 ### 7.2.1 Destructive power tools (FR-903 exceptions, power plan)
 

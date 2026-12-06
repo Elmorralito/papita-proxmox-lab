@@ -12,7 +12,7 @@ description: >-
 
 # proxmox-ve MCP
 
-Package: `mcp/proxmox-ve-mcp` · Cursor server name: **`proxmox-ve`** · 28 tools (21 read, 4 write, 3 destructive). Spec: [README](../../../mcp/proxmox-ve-mcp/README.md). Do not paste the README into context.
+Package: `mcp/proxmox-ve-mcp` · Cursor server name: **`proxmox-ve`** · 29 tools (21 read, 5 write, 3 destructive). Spec: [README](../../../mcp/proxmox-ve-mcp/README.md). Do not paste the README into context.
 
 Token design: call **1–3 tools**, summarize, never dump envelopes. Unload unused MCP servers; this skill does not load pfSense/TrueNAS.
 
@@ -81,6 +81,7 @@ Usage:
 | Storage      | `pve_list_storage`                                                                |
 | Ceph read    | `pve_get_ceph_status` / `pve_list_ceph_osds`                                      |
 | Power        | `pve_start_guest` / `pve_shutdown_guest` / `pve_stopall_guests`                   |
+| Guest exec   | `pve_guest_exec` (**write**, `confirm`, `reason`; argv only, runs as root)        |
 | Hung guest   | `pve_stop_guest` (**destructive**, `reason`, `overrule_shutdown`)                 |
 | Node power   | `pve_shutdown_node` (**destructive**; `plan_only=true` first) / `pve_wake_on_lan` |
 | Full lab off | `pve_shutdown_cluster` (**destructive**; runbook below)                           |

@@ -17,6 +17,7 @@ from proxmox_ve_mcp.tools.cluster import (
 )
 from proxmox_ve_mcp.tools.cluster_power import pve_shutdown_cluster_impl
 from proxmox_ve_mcp.tools.diagnostics import pve_check_token_impl, pve_list_node_addresses_impl
+from proxmox_ve_mcp.tools.guest_exec import pve_guest_exec_impl
 from proxmox_ve_mcp.tools.guests import (
     pve_get_guest_config_impl,
     pve_shutdown_guest_impl,
@@ -345,3 +346,27 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         Pass nodes=[...] or all_offline=true. Online nodes are skipped. Requires confirm=true.
         """
         return await pve_wake_on_lan_impl(confirm=confirm, nodes=nodes, all_offline=all_offline)
+
+    @mcp.tool(name="pve_guest_exec")
+    @_track("pve_guest_exec", ToolClass.WRITE)
+    async def pve_guest_exec(  # pylint: disable=too-many-arguments
+        node: str,
+        vmid: int,
+        command: list[str],
+        confirm: bool,
+        reason: str,
+        timeout_s: float = 30.0,
+    ) -> str:
+        """Run an argv command inside a VM via the QEMU guest agent (runs as root; no shell).
+
+        Requires confirm=true and a reason. Shells, interpreters, and host-destructive binaries
+        are refused. Returns stdout/stderr and exit code, or a pending status after timeout_s.
+        """
+        return await pve_guest_exec_impl(
+            node=node,
+            vmid=vmid,
+            command=command,
+            confirm=confirm,
+            reason=reason,
+            timeout_s=timeout_s,
+        )

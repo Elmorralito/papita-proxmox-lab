@@ -66,6 +66,7 @@ RUNBOOK_REFS: dict[str, str] = {
     "pve_shutdown_cluster": "docs/TIPSNTRICKS.md — full-lab shutdown / startup via MCP",
     "pve_stop_guest": "docs/TIPSNTRICKS.md — hung guest blocking stopall",
     "pve_wake_on_lan": "docs/MCP_POWER_PLAN.md — startup sequence; pvenode config set -wakeonlan <MAC>",
+    "pve_guest_exec": "mcp/proxmox-ve-mcp/README.md — pve_guest_exec (guest agent, argv only, denylist)",
 }
 
 # Bash-only workflows for agents; values are deploy/script entrypoints, not MCP tools.

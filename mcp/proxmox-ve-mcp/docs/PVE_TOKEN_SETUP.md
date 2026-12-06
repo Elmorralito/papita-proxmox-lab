@@ -73,10 +73,10 @@ Used to verify SSH host keys via QEMU guest agent (`agent/file-read` of
 `/etc/ssh/ssh_host_*_key.pub`) without granting `VM.GuestAgent.Unrestricted`
 (exec / arbitrary agent commands).
 
-| Field      | Value                      |
-| ---------- | -------------------------- |
-| Name       | `MCPGuestAgentFileRead`    |
-| Privileges | `VM.GuestAgent.FileRead`   |
+| Field      | Value                    |
+| ---------- | ------------------------ |
+| Name       | `MCPGuestAgentFileRead`  |
+| Privileges | `VM.GuestAgent.FileRead` |
 
 **Do not** add this to `MCPAgentRead` at path `/` unless every VM should allow
 agent file reads. Prefer per-VM paths (lab: terraform k8s QEMU `240`–`246`).
@@ -94,6 +94,23 @@ done
 
 (Substitute your MCP user/token ids if different.)
 
+#### Guest-agent command exec (optional, strictly scoped)
+
+Runs argv commands inside a QEMU VM via `pve_guest_exec` (`POST .../agent/exec`
+as root). Grant `VM.GuestAgent.Unrestricted` via a dedicated role on specific
+VM paths only (for example `/vms/242`), never at `/`:
+
+```bash
+pveum role add MCPGuestAgentExec -privs "VM.GuestAgent.Unrestricted"
+pveum acl modify /vms/242 -user svcpve@pve -role MCPGuestAgentExec -propagate 0
+pveum acl modify /vms/242 -token 'svcpve@pve!cursor' -role MCPGuestAgentExec -propagate 0
+```
+
+Because privilege-separated token permissions are the intersection of the user
+and token ACLs, grant the role on **both** the user and the target token (and
+keep other tokens on the same user privilege-separated so they do not inherit
+the user-level grant).
+
 #### Power-capable MCP (node shutdown / WoL — optional)
 
 | Field      | Value                                                    |
@@ -110,17 +127,18 @@ With privilege separation, the **token** ACL must include the role too (`pveum a
 
 Required privileges for common MCP tools:
 
-| Tool / endpoint                                           | Privilege                          |
-| --------------------------------------------------------- | ---------------------------------- |
-| `pve_get_version`, `pve_list_nodes`                       | Often works with minimal token ACL |
-| `pve_get_cluster_config_nodes`, `pve_list_node_addresses` | `Sys.Audit` on `/`                 |
-| `pve_get_node_status`, network detail                     | `Sys.Audit` on `/nodes/{node}`     |
-| `pve_list_guests`, `pve_get_guest_status`                 | `VM.Audit` on `/`                  |
-| `pve_start_guest`, `pve_shutdown_guest`, `pve_stop_guest` | `VM.PowerMgmt` on `/`              |
-| Guest agent `file-read` (SSH host-key verify)             | `VM.GuestAgent.FileRead` on `/vms/{vmid}` (user **and** token when privsep on) |
-| `pve_get_ha_status` (HA rules / resources)                | `Sys.Audit` on `/`                 |
-| `pve_shutdown_node`                                       | `Sys.PowerMgmt` on `/nodes/{node}` |
-| `pve_wake_on_lan`                                         | `Sys.PowerMgmt` on `/nodes/{node}` |
+| Tool / endpoint                                           | Privilege                                                                          |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `pve_get_version`, `pve_list_nodes`                       | Often works with minimal token ACL                                                 |
+| `pve_get_cluster_config_nodes`, `pve_list_node_addresses` | `Sys.Audit` on `/`                                                                 |
+| `pve_get_node_status`, network detail                     | `Sys.Audit` on `/nodes/{node}`                                                     |
+| `pve_list_guests`, `pve_get_guest_status`                 | `VM.Audit` on `/`                                                                  |
+| `pve_start_guest`, `pve_shutdown_guest`, `pve_stop_guest` | `VM.PowerMgmt` on `/`                                                              |
+| Guest agent `file-read` (SSH host-key verify)             | `VM.GuestAgent.FileRead` on `/vms/{vmid}` (user **and** token when privsep on)     |
+| `pve_guest_exec` (guest-agent argv exec)                  | `VM.GuestAgent.Unrestricted` on `/vms/{vmid}` (user **and** token when privsep on) |
+| `pve_get_ha_status` (HA rules / resources)                | `Sys.Audit` on `/`                                                                 |
+| `pve_shutdown_node`                                       | `Sys.PowerMgmt` on `/nodes/{node}`                                                 |
+| `pve_wake_on_lan`                                         | `Sys.PowerMgmt` on `/nodes/{node}`                                                 |
 
 ---
 
@@ -272,15 +290,15 @@ See [SMOKE_TESTS.md](./SMOKE_TESTS.md) and [../../README.md](../../README.md).
 
 ## Troubleshooting
 
-| Symptom                                    | Fix                                                               |
-| ------------------------------------------ | ----------------------------------------------------------------- |
-| MCP server not listed in agent             | Reload Cursor; Settings → MCP → `proxmox-ve` green                |
-| `Configuration error: host Field required` | Set `PVE_*` in `mcp.json` `env`                                   |
-| HTTP 403 on cluster config / network       | Run `pve_check_token`; assign role to **token** at `/` (step 6)   |
-| User in group but token still 403          | Privilege separation on — token ACL is separate from group ACL    |
+| Symptom                                    | Fix                                                                                                                                |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| MCP server not listed in agent             | Reload Cursor; Settings → MCP → `proxmox-ve` green                                                                                 |
+| `Configuration error: host Field required` | Set `PVE_*` in `mcp.json` `env`                                                                                                    |
+| HTTP 403 on cluster config / network       | Run `pve_check_token`; assign role to **token** at `/` (step 6)                                                                    |
+| User in group but token still 403          | Privilege separation on — token ACL is separate from group ACL                                                                     |
 | HTTP 403 on `agent/file-read`              | Need `VM.GuestAgent.FileRead` on `/vms/{vmid}` for **user and token** (privsep ∩); role `MCPGuestAgentFileRead` — not Unrestricted |
-| Poetry / script errors                     | `./deploy/mcp.sh update`; set `cwd` to repo root                  |
-| TLS errors                                 | `PVE_VERIFY_SSL=false` only during initial self-signed cert setup |
+| Poetry / script errors                     | `./deploy/mcp.sh update`; set `cwd` to repo root                                                                                   |
+| TLS errors                                 | `PVE_VERIFY_SSL=false` only during initial self-signed cert setup                                                                  |
 
 ---
 
