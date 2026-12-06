@@ -94,11 +94,12 @@ Legend: **R** = read, **W** = write (requires `confirm=true` in MCP).
 
 ### Guest power (write)
 
-| MCP tool                   | HTTP | REST path                                           | Body                | Privilege      |
-| -------------------------- | ---- | --------------------------------------------------- | ------------------- | -------------- |
-| `pve_start_guest` **W**    | POST | `/nodes/{node}/{guest_type}/{vmid}/status/start`    | —                   | `VM.PowerMgmt` |
-| `pve_shutdown_guest` **W** | POST | `/nodes/{node}/{guest_type}/{vmid}/status/shutdown` | `timeout` (seconds) | `VM.PowerMgmt` |
-| `pve_stopall_guests` **W** | POST | `/nodes/{node}/stopall`                             | `timeout` (seconds) | `VM.PowerMgmt` |
+| MCP tool                   | HTTP       | REST path                                              | Body                                  | Privilege                    |
+| -------------------------- | ---------- | ------------------------------------------------------ | ------------------------------------- | ---------------------------- |
+| `pve_start_guest` **W**    | POST       | `/nodes/{node}/{guest_type}/{vmid}/status/start`       | —                                     | `VM.PowerMgmt`               |
+| `pve_shutdown_guest` **W** | POST       | `/nodes/{node}/{guest_type}/{vmid}/status/shutdown`    | `timeout` (seconds)                   | `VM.PowerMgmt`               |
+| `pve_stopall_guests` **W** | POST       | `/nodes/{node}/stopall`                                | `timeout` (seconds)                   | `VM.PowerMgmt`               |
+| `pve_guest_exec` **W**     | POST / GET | `/nodes/{node}/qemu/{vmid}/agent/exec` + `exec-status` | `command` (repeated argv form fields) | `VM.GuestAgent.Unrestricted` |
 
 API viewer: [status/start](https://pve.proxmox.com/pve-docs/api-viewer/#/nodes/{node}/qemu/{vmid}/status/start), [status/shutdown](https://pve.proxmox.com/pve-docs/api-viewer/#/nodes/{node}/qemu/{vmid}/status/shutdown), [stopall](https://pve.proxmox.com/pve-docs/api-viewer/#/nodes/{node}/stopall).
 

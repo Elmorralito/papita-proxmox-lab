@@ -277,6 +277,39 @@ class WakeOnLanInput(BaseModel):
         return self
 
 
+class GuestExecInput(BaseModel):
+    """Guest-agent command execution inside a QEMU VM.
+
+    Attributes:
+        node: Node hosting the VM.
+        vmid: VMID (minimum 100).
+        command: argv list (no shell); ``command[0]`` is the executable.
+        reason: Human justification recorded in the audit log.
+        timeout_s: Seconds to wait for the command before returning a pending status.
+    """
+
+    node: str = Field(description="Node hosting the VM")
+    vmid: int = Field(ge=100, description="VM VMID")
+    command: list[str] = Field(min_length=1, max_length=32, description="argv list; no shell")
+    reason: str = Field(min_length=3, max_length=200, description="Why the command is needed")
+    timeout_s: float = Field(default=30.0, ge=1.0, le=120.0, description="Wait time for exit")
+
+    @field_validator("node")
+    @classmethod
+    def check_node(cls, value: str) -> str:
+        """Validate the node name."""
+        return validate_node_name(value)
+
+    @field_validator("command")
+    @classmethod
+    def check_command(cls, value: list[str]) -> list[str]:
+        """Reject empty or oversized argv entries."""
+        for arg in value:
+            if not arg or len(arg) > 512:
+                raise ValueError("each command argument must be 1-512 characters")
+        return value
+
+
 class ConfirmWriteInput(BaseModel):
     """Explicit confirmation gate for mutating MCP tools.
 

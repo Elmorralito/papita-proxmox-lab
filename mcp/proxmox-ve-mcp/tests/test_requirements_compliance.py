@@ -33,6 +33,7 @@ REQUIRED_V1_TOOLS: dict[str, ToolClass] = {
     "pve_wait_for_task": ToolClass.READ,
     "pve_wait_nodes_state": ToolClass.READ,
     "pve_wake_on_lan": ToolClass.WRITE,
+    "pve_guest_exec": ToolClass.WRITE,
     "pve_stop_guest": ToolClass.DESTRUCTIVE,
     "pve_shutdown_node": ToolClass.DESTRUCTIVE,
     "pve_shutdown_cluster": ToolClass.DESTRUCTIVE,

@@ -197,7 +197,7 @@ Package `mcp/truenas-mcp` — pool/dataset/NFS reads and gated writes. Does **no
 
 ## 8. Last verified state (live)
 
-Re-checked against Proxmox REST APIs on **2026-12-04** (`proxmox-ve-mcp`). Historical storage cutover log from `2026-09-19` is preserved in §9.
+Re-checked against Proxmox REST APIs on **2026-12-04** (`proxmox-ve-mcp`), with live migration & ACL updates on **2026-12-06** tracked in **[MIGRATION-STATE.md](./MIGRATION-STATE.md)**. Historical storage cutover log from `2026-09-19` is preserved in §9.
 
 ### 8.1 Cluster / guests
 
@@ -286,7 +286,7 @@ Work performed to reach the state in §8. Guests **100/101 were not migrated**; 
 | Expand capacity          | Grow `main_data_storage` (larger disks / add vdevs); do not split “free space” across pools via quotas                                                                                                                                                                                             |
 | QDevice vs NFS           | Separate hosts: `.99` (qnetd + Grafana) vs `.236` (TrueNAS NFS)                                                                                                                                                                                                                                    |
 | barely-ai-agent          | `172.16.0.105` — Qwen `:8080` + Kev `:8009` (Bearer). Host nftables: LAN `172.16.0.0/16` + Tailscale `100.64.0.0/10` only; outbound WAN OK. OpenWrt: no WAN DNAT, TS↔LAN forward; `openwrt-mcp` agent on `openwrt-pi`. Vendored: `deploy/setup/misc/barely-ai/`. Snapshots on `/mnt/ai-snapshots`. |
-| Diagrams / deep runbooks | [Diagrams.drawio](./Diagrams.drawio), [TIPSNTRICKS.md](./TIPSNTRICKS.md)                                                                                                                                                                                                                           |
+| Diagrams / deep runbooks | [Diagrams.drawio](./Diagrams.drawio), [TIPSNTRICKS.md](./TIPSNTRICKS.md), [MIGRATION-STATE.md](./MIGRATION-STATE.md)                                                                                                                                                                               |
 
 ---
 

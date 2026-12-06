@@ -29,6 +29,13 @@ Conventions for every new tool:
 
 ### High — full shutdown/startup via MCP
 
+#### [x] `pve_guest_exec`
+
+- **Why:** Run bounded, non-shell diagnostics inside QEMU VMs (for example verifying SSH host keys on `VM 242`) without direct SSH access to the hypervisor.
+- **API:** `POST /nodes/{node}/qemu/{vmid}/agent/exec` (`command` repeated argv form fields) + `GET .../agent/exec-status` (`pid`) until exit or `timeout_s`.
+- **Safety:** Classified `write` (`confirm=true` + `reason`); shells, interpreters, wrappers, and host-destructive binaries denied; real perimeter is scoping `VM.GuestAgent.Unrestricted` to specific `/vms/{vmid}` paths.
+- **Files:** `tools/guest_exec.py`, `tools/schemas.py`, `tools/register.py`, `constants.py`.
+
 #### [x] `pve_shutdown_node`
 
 - **Why:** node power-off is the one step of `stop-cluster` MCP cannot do today. Already listed in the v2 backlog (§7.3) as `destructive`.
