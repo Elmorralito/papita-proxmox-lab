@@ -180,40 +180,32 @@ cmd_off() {
     fi
   fi
 
-  # Ordered PVE cluster shutdown: pick first reachable PVE node (handles degraded cluster if pve-001 is down)
-  local entry name mac ip port pve_target=""
+  # Ordered PVE cluster shutdown via direct SSH: peers first, then entry node (172.16.0.101) last.
+  # Run `pvenode stopall` synchronously before `systemctl poweroff` so guests stop cleanly before
+  # watchdog-mux exits, and ignore SSH exit 255 if the remote host closes the socket on poweroff.
+  local entry name mac ip port
+  local ordered_pve=()
+  local entry_pve=""
   for entry in "${PVE_ENTRIES[@]}"; do
     IFS='|' read -r name mac ip port <<<"$entry"
-    if port_open "$ip" 22; then
-      pve_target="$ip"
-      break
+    if [[ "$name" == "pve-001" ]]; then
+      entry_pve="$entry"
+    else
+      ordered_pve+=("$entry")
     fi
   done
+  [[ -n "$entry_pve" ]] && ordered_pve+=("$entry_pve")
 
-  if [[ -n "$pve_target" ]]; then
-    log "Running ordered PVE cluster shutdown via ${pve_target}..."
-    run ssh_exec "$pve_target" 'bash -s' <<'EOF'
-set -euo pipefail
-local_node="$(pvecm nodes 2>/dev/null | awk "/\(local\)/ {print \$NF}" | head -n1)"
-[[ -n "$local_node" ]] || local_node="$(hostname -s)"
-mapfile -t nodes < <(pvesh get /nodes --output-format json | jq -r ".[].node" | sort)
-for n in "${nodes[@]}"; do
-  [[ "$n" == "$local_node" ]] && continue
-  if pvesh get /nodes --output-format json | jq -e --arg n "$n" ".[] | select(.node==\$n and .status==\"online\")" >/dev/null 2>&1; then
-    pvesh create "/nodes/${n}/stopall" >/dev/null || true
-    pvesh create "/nodes/${n}/status" --command shutdown >/dev/null || true
-  fi
-done
-pvenode stopall || true
-pvesh create "/nodes/${local_node}/status" --command shutdown >/dev/null || true
-EOF
-    for entry in "${PVE_ENTRIES[@]}"; do
-      IFS='|' read -r name mac ip port <<<"$entry"
-      wait_for_port_down "PVE ${name}" "$ip" "$port" 120 || true
-    done
-  else
-    log "No PVE nodes reachable via SSH"
-  fi
+  for entry in "${ordered_pve[@]}"; do
+    IFS='|' read -r name mac ip port <<<"$entry"
+    if port_open "$ip" 22; then
+      log "Stopping guests and powering off PVE ${name} (${ip})..."
+      run ssh_exec "$ip" "pvenode stopall || true; nohup systemctl poweroff >/dev/null 2>&1 </dev/null &" || true
+      wait_for_port_down "PVE ${name}" "$ip" "$port" 180 || true
+    else
+      log "PVE ${name} (${ip}) already unreachable"
+    fi
+  done
 
   if [[ -n "$TRUENAS_IP" ]]; then
     if port_open "$TRUENAS_IP" 443; then
