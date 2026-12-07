@@ -156,7 +156,7 @@ cmd_on() {
 
 next_wake_epoch() {
   local wake_time="${PAPITA_AI_WAKE_TIME:-07:00:00}"
-  local wake_tz="${PAPITA_WAKE_TZ:-America/New_York}"
+  local wake_tz="${PAPITA_WAKE_TZ:-America/Bogota}"
   local now_hm today_target
   now_hm="$(TZ="$wake_tz" date +%H%M)"
   if (( 10#$now_hm >= 10#${wake_time:0:2}${wake_time:3:2} )); then

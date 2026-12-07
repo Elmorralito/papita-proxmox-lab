@@ -5,8 +5,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OFF_CALENDAR="${PAPITA_OFF_CALENDAR:-*-*-* 23:00:00 America/New_York}"
-ON_CALENDAR="${PAPITA_ON_CALENDAR:-*-*-* 07:00:00 America/New_York}"
+OFF_CALENDAR="${PAPITA_OFF_CALENDAR:-*-*-* 23:00:00 America/Bogota}"
+ON_CALENDAR="${PAPITA_ON_CALENDAR:-*-*-* 07:00:00 America/Bogota}"
 
 apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq wakeonlan python3-websockets
@@ -14,7 +14,7 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y -qq wakeonlan python3-websocke
 install -d -m 0755 /usr/local/sbin /root/papita-k8s-maintenance /etc/papita
 install -m 0755 "${SCRIPT_DIR}/papita-lab-power.sh" /usr/local/sbin/papita-lab-power.sh
 install -m 0755 "${SCRIPT_DIR}/papita-truenas-shutdown.py" /usr/local/sbin/papita-truenas-shutdown.py
-if [[ -f "${SCRIPT_DIR}/default.wol.macs" ]]; then
+if [[ -f "${SCRIPT_DIR}/default.wol.macs" && "${SCRIPT_DIR}" != "/root/papita-k8s-maintenance" ]]; then
   install -m 0644 "${SCRIPT_DIR}/default.wol.macs" /root/papita-k8s-maintenance/default.wol.macs
 fi
 
