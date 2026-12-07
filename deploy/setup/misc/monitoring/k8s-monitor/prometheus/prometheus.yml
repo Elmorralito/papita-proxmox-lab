@@ -125,6 +125,60 @@ scrape_configs:
       - targets:
           - 172.16.30.10:6443
 
+  # Shared Hatchet Lite control plane. Requires orchestrator/hatchet-lite-metrics Service.
+  - job_name: hatchet-lite
+    scheme: https
+    tls_config:
+      insecure_skip_verify: true
+    bearer_token_file: /etc/prometheus/secrets/k8s-bearer.token
+    metrics_path: /api/v1/namespaces/orchestrator/services/hatchet-lite-metrics:metrics/proxy/metrics
+    static_configs:
+      - targets:
+          - 172.16.30.10:6443
+        labels:
+          addon: orchestrator
+          engine: hatchet-lite
+
+  # Argo CD control plane (chart 10.20.4, via API service proxy).
+  - job_name: argocd-application-controller
+    scheme: https
+    tls_config:
+      insecure_skip_verify: true
+    bearer_token_file: /etc/prometheus/secrets/k8s-bearer.token
+    metrics_path: /api/v1/namespaces/argocd/services/argocd-application-controller-metrics:http-metrics/proxy/metrics
+    static_configs:
+      - targets:
+          - 172.16.30.10:6443
+        labels:
+          addon: argocd
+          component: application-controller
+
+  - job_name: argocd-server
+    scheme: https
+    tls_config:
+      insecure_skip_verify: true
+    bearer_token_file: /etc/prometheus/secrets/k8s-bearer.token
+    metrics_path: /api/v1/namespaces/argocd/services/argocd-server-metrics:http-metrics/proxy/metrics
+    static_configs:
+      - targets:
+          - 172.16.30.10:6443
+        labels:
+          addon: argocd
+          component: server
+
+  - job_name: argocd-repo-server
+    scheme: https
+    tls_config:
+      insecure_skip_verify: true
+    bearer_token_file: /etc/prometheus/secrets/k8s-bearer.token
+    metrics_path: /api/v1/namespaces/argocd/services/argocd-repo-server-metrics:http-metrics/proxy/metrics
+    static_configs:
+      - targets:
+          - 172.16.30.10:6443
+        labels:
+          addon: argocd
+          component: repo-server
+
   - job_name: pve-nodes
     static_configs:
       - targets:
