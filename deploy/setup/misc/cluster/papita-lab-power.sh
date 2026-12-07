@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Programmatic lab power-on / power-off orchestrator designed to run on the always-on QDevice host (172.16.0.99).
-# Usage: papita-lab-power.sh {on|off|status} [--dry-run]
+# Usage: papita-lab-power.sh {on|off|cycle|status} [--dry-run]
 set -euo pipefail
 
 ACTION="${1:-}"
@@ -253,14 +253,29 @@ cmd_off() {
   log "Lab power-off sequence complete."
 }
 
+cmd_cycle() {
+  local wait_s="${PAPITA_CYCLE_WAIT_SEC:-90}"
+  log "Starting full lab power-cycle (dry_run=${DRY_RUN}, wait=${wait_s}s)..."
+  cmd_off
+  if [[ "$DRY_RUN" == "true" ]]; then
+    log "[DRY-RUN] sleep ${wait_s}s for TrueNAS power-off before power-on"
+  else
+    log "Waiting ${wait_s}s for TrueNAS power-off before power-on..."
+    sleep "$wait_s"
+  fi
+  cmd_on
+  log "Full lab power-cycle complete."
+}
+
 load_targets
 
 case "$ACTION" in
   on)     cmd_on ;;
   off)    cmd_off ;;
+  cycle)  cmd_cycle ;;
   status) cmd_status ;;
   *)
-    echo "Usage: $0 {on|off|status} [--dry-run]" >&2
+    echo "Usage: $0 {on|off|cycle|status} [--dry-run]" >&2
     exit 2
     ;;
 esac
