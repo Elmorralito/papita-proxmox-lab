@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Programmatic lab power-on / power-off orchestrator designed to run on the always-on QDevice host (172.16.0.99).
-# Usage: papita-lab-power.sh {on|off|status} [--dry-run]
+# Usage: papita-lab-power.sh {on|off|cycle|status} [--dry-run]
 set -euo pipefail
 
 ACTION="${1:-}"
@@ -156,7 +156,7 @@ cmd_on() {
 
 next_wake_epoch() {
   local wake_time="${PAPITA_AI_WAKE_TIME:-07:00:00}"
-  local wake_tz="${PAPITA_WAKE_TZ:-America/New_York}"
+  local wake_tz="${PAPITA_WAKE_TZ:-America/Bogota}"
   local now_hm today_target
   now_hm="$(TZ="$wake_tz" date +%H%M)"
   if (( 10#$now_hm >= 10#${wake_time:0:2}${wake_time:3:2} )); then
@@ -180,40 +180,55 @@ cmd_off() {
     fi
   fi
 
-  # Ordered PVE cluster shutdown: pick first reachable PVE node (handles degraded cluster if pve-001 is down)
-  local entry name mac ip port pve_target=""
+  # Ordered PVE cluster shutdown via direct SSH:
+  # 1. Stop guests & power off first peer (pve-003) while pve-001 + pve-004 + QDevice keep 3/4 quorum.
+  # 2. Stop all guests (`pvenode stopall`) on remaining nodes (pve-004, pve-001) while still quorate,
+  #    so no guest shutdowns remain when pve-001 loses quorum or watchdog-mux exits.
+  # 3. Power off pve-004, then pve-001 last (ignoring SSH exit 255 on socket close).
+  local entry name mac ip port
+  local peers=()
+  local entry_pve=""
   for entry in "${PVE_ENTRIES[@]}"; do
     IFS='|' read -r name mac ip port <<<"$entry"
-    if port_open "$ip" 22; then
-      pve_target="$ip"
-      break
+    if [[ "$name" == "pve-001" ]]; then
+      entry_pve="$entry"
+    else
+      peers+=("$entry")
     fi
   done
 
-  if [[ -n "$pve_target" ]]; then
-    log "Running ordered PVE cluster shutdown via ${pve_target}..."
-    run ssh_exec "$pve_target" 'bash -s' <<'EOF'
-set -euo pipefail
-local_node="$(pvecm nodes 2>/dev/null | awk "/\(local\)/ {print \$NF}" | head -n1)"
-[[ -n "$local_node" ]] || local_node="$(hostname -s)"
-mapfile -t nodes < <(pvesh get /nodes --output-format json | jq -r ".[].node" | sort)
-for n in "${nodes[@]}"; do
-  [[ "$n" == "$local_node" ]] && continue
-  if pvesh get /nodes --output-format json | jq -e --arg n "$n" ".[] | select(.node==\$n and .status==\"online\")" >/dev/null 2>&1; then
-    pvesh create "/nodes/${n}/stopall" >/dev/null || true
-    pvesh create "/nodes/${n}/status" --command shutdown >/dev/null || true
+  if (( ${#peers[@]} > 0 )); then
+    IFS='|' read -r name mac ip port <<<"${peers[0]}"
+    if port_open "$ip" 22; then
+      log "Stopping guests and powering off PVE ${name} (${ip})..."
+      run ssh_exec "$ip" "pvenode stopall || true; nohup systemctl poweroff >/dev/null 2>&1 </dev/null &" || true
+      wait_for_port_down "PVE ${name}" "$ip" "$port" 180 || true
+    else
+      log "PVE ${name} (${ip}) already unreachable"
+    fi
   fi
-done
-pvenode stopall || true
-pvesh create "/nodes/${local_node}/status" --command shutdown >/dev/null || true
-EOF
-    for entry in "${PVE_ENTRIES[@]}"; do
-      IFS='|' read -r name mac ip port <<<"$entry"
-      wait_for_port_down "PVE ${name}" "$ip" "$port" 120 || true
-    done
-  else
-    log "No PVE nodes reachable via SSH"
-  fi
+
+  local remaining=("${peers[@]:1}")
+  [[ -n "$entry_pve" ]] && remaining+=("$entry_pve")
+
+  for entry in "${remaining[@]}"; do
+    IFS='|' read -r name mac ip port <<<"$entry"
+    if port_open "$ip" 22; then
+      log "Stopping guests on PVE ${name} (${ip}) while quorate..."
+      run ssh_exec "$ip" "pvenode stopall || true" || true
+    fi
+  done
+
+  for entry in "${remaining[@]}"; do
+    IFS='|' read -r name mac ip port <<<"$entry"
+    if port_open "$ip" 22; then
+      log "Powering off PVE ${name} (${ip})..."
+      run ssh_exec "$ip" "nohup systemctl poweroff >/dev/null 2>&1 </dev/null &" || true
+      wait_for_port_down "PVE ${name}" "$ip" "$port" 180 || true
+    else
+      log "PVE ${name} (${ip}) already unreachable"
+    fi
+  done
 
   if [[ -n "$TRUENAS_IP" ]]; then
     if port_open "$TRUENAS_IP" 443; then
@@ -238,14 +253,29 @@ EOF
   log "Lab power-off sequence complete."
 }
 
+cmd_cycle() {
+  local wait_s="${PAPITA_CYCLE_WAIT_SEC:-90}"
+  log "Starting full lab power-cycle (dry_run=${DRY_RUN}, wait=${wait_s}s)..."
+  cmd_off
+  if [[ "$DRY_RUN" == "true" ]]; then
+    log "[DRY-RUN] sleep ${wait_s}s for TrueNAS power-off before power-on"
+  else
+    log "Waiting ${wait_s}s for TrueNAS power-off before power-on..."
+    sleep "$wait_s"
+  fi
+  cmd_on
+  log "Full lab power-cycle complete."
+}
+
 load_targets
 
 case "$ACTION" in
   on)     cmd_on ;;
   off)    cmd_off ;;
+  cycle)  cmd_cycle ;;
   status) cmd_status ;;
   *)
-    echo "Usage: $0 {on|off|status} [--dry-run]" >&2
+    echo "Usage: $0 {on|off|cycle|status} [--dry-run]" >&2
     exit 2
     ;;
 esac
