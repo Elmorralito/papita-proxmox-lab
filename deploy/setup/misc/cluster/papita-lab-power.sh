@@ -115,15 +115,16 @@ wait_for_port() {
     log "[DRY-RUN] wait_for_port ${name} ${host}:${port} (timeout=${timeout_s}s)"
     return 0
   fi
-  local elapsed=0
+  local start_s=$SECONDS elapsed=0
   while ! port_open "$host" "$port"; do
+    elapsed=$((SECONDS - start_s))
     if (( elapsed >= timeout_s )); then
       log "WARN: ${name} (${host}:${port}) did not respond within ${timeout_s}s"
       return 1
     fi
     sleep 5
-    elapsed=$((elapsed + 5))
   done
+  elapsed=$((SECONDS - start_s))
   log "OK: ${name} (${host}:${port}) is reachable (${elapsed}s)"
 }
 
@@ -133,21 +134,23 @@ wait_for_port_down() {
     log "[DRY-RUN] wait_for_port_down ${name} ${host}:${port} (timeout=${timeout_s}s)"
     return 0
   fi
-  local elapsed=0
+  local start_s=$SECONDS elapsed=0
   while port_open "$host" "$port"; do
+    elapsed=$((SECONDS - start_s))
     if (( elapsed >= timeout_s )); then
       log "WARN: ${name} (${host}:${port}) still reachable after ${timeout_s}s"
       return 1
     fi
     sleep 5
-    elapsed=$((elapsed + 5))
   done
+  elapsed=$((SECONDS - start_s))
   log "OK: ${name} (${host}:${port}) is down (${elapsed}s)"
 }
 
 ssh_exec() {
   local host="$1"; shift
-  ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new -i "$SSH_KEY" "root@${host}" "$@"
+  ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 \
+    -o StrictHostKeyChecking=accept-new -i "$SSH_KEY" "root@${host}" "$@"
 }
 
 retry_cmd() {
@@ -294,6 +297,7 @@ cmd_on() {
   fi
 
   local entry name mac ip port
+  local -a pending_pve=()
   for entry in "${PVE_ENTRIES[@]}"; do
     IFS='|' read -r name mac ip port <<<"$entry"
     if port_open "$ip" "$port"; then
@@ -301,12 +305,38 @@ cmd_on() {
     else
       log "Waking PVE ${name} (${mac})..."
       run wakeonlan "$mac"
+      pending_pve+=("$entry")
     fi
   done
-  for entry in "${PVE_ENTRIES[@]}"; do
-    IFS='|' read -r name mac ip port <<<"$entry"
-    wait_for_port "PVE ${name}" "$ip" "$port" "$WOL_WAIT_SEC" || true
-  done
+  if (( ${#pending_pve[@]} > 0 )); then
+    if [[ "$DRY_RUN" == "true" ]]; then
+      log "[DRY-RUN] wait_for_pve_nodes_up (${#pending_pve[@]} node(s), timeout=${WOL_WAIT_SEC}s)"
+    else
+      local start_s=$SECONDS elapsed=0 still_pending=()
+      while (( ${#pending_pve[@]} > 0 )); do
+        still_pending=()
+        for entry in "${pending_pve[@]}"; do
+          IFS='|' read -r name mac ip port <<<"$entry"
+          if port_open "$ip" "$port"; then
+            log "OK: PVE ${name} (${ip}:${port}) is reachable ($((SECONDS - start_s))s)"
+          else
+            still_pending+=("$entry")
+          fi
+        done
+        pending_pve=("${still_pending[@]}")
+        (( ${#pending_pve[@]} == 0 )) && break
+        elapsed=$((SECONDS - start_s))
+        if (( elapsed >= WOL_WAIT_SEC )); then
+          for entry in "${pending_pve[@]}"; do
+            IFS='|' read -r name mac ip port <<<"$entry"
+            log "WARN: PVE ${name} (${ip}:${port}) did not respond within ${WOL_WAIT_SEC}s"
+          done
+          break
+        fi
+        sleep 5
+      done
+    fi
+  fi
 
   if [[ "$START_K8S" == "true" ]]; then
     cmd_k8s_start
@@ -366,6 +396,11 @@ pve_get_json() {
   resp="$(curl -sS --max-time 15 "${tls_opts[@]}" \
     -H "Authorization: PVEAPIToken=${PVE_API_TOKEN}" \
     "https://${PVE_ACTIVE_HOST}:${PVE_API_PORT}/api2/json${api_path}" 2>/dev/null || true)"
+  if [[ -z "$resp" ]] && init_pve_api >/dev/null 2>&1; then
+    resp="$(curl -sS --max-time 15 "${tls_opts[@]}" \
+      -H "Authorization: PVEAPIToken=${PVE_API_TOKEN}" \
+      "https://${PVE_ACTIVE_HOST}:${PVE_API_PORT}/api2/json${api_path}" 2>/dev/null || true)"
+  fi
   jq -c '.data // empty' <<<"$resp" 2>/dev/null || true
 }
 
@@ -384,6 +419,13 @@ pve_api_write() {
     -H "Authorization: PVEAPIToken=${PVE_API_TOKEN}" \
     "$@" \
     "https://${PVE_ACTIVE_HOST}:${PVE_API_PORT}/api2/json${api_path}" 2>/dev/null || echo "000")"
+  if [[ "$http_code" == "000" ]] && init_pve_api >/dev/null 2>&1; then
+    http_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "${tls_opts[@]}" \
+      -X "$method" \
+      -H "Authorization: PVEAPIToken=${PVE_API_TOKEN}" \
+      "$@" \
+      "https://${PVE_ACTIVE_HOST}:${PVE_API_PORT}/api2/json${api_path}" 2>/dev/null || echo "000")"
+  fi
   [[ "$http_code" =~ ^2[0-9][0-9]$ ]]
 }
 
@@ -396,8 +438,8 @@ wait_for_pve_quorum_and_ha() {
     log "[DRY-RUN] wait_for_pve_quorum_and_ha (min_lrms=${min_lrms}, timeout=${K8S_HA_WAIT_SEC}s)"
     return 0
   fi
-  local elapsed=0 status_json quorate ha_json active_lrms opts_json shutdown_policy
-  while (( elapsed < K8S_HA_WAIT_SEC )); do
+  local start_s=$SECONDS status_json quorate ha_json active_lrms opts_json shutdown_policy
+  while (( SECONDS - start_s < K8S_HA_WAIT_SEC )); do
     status_json="$(pve_get_json "/cluster/status")"
     quorate="$(jq -r '[.[] | select(.type=="cluster") | .quorate] | .[0] // 0' <<<"${status_json:-[]}" 2>/dev/null || echo 0)"
     ha_json="$(pve_get_json "/cluster/ha/status/current")"
@@ -405,14 +447,13 @@ wait_for_pve_quorum_and_ha() {
     if [[ "$quorate" == "1" ]] && (( active_lrms >= min_lrms )); then
       opts_json="$(pve_get_json "/cluster/options")"
       shutdown_policy="$(jq -r '.ha.shutdown_policy // "unknown"' <<<"${opts_json:-{}}" 2>/dev/null || echo "unknown")"
-      log "PVE quorum=1, active_lrms=${active_lrms}/${min_lrms}, ha.shutdown_policy=${shutdown_policy}"
+      log "PVE quorum=1, active_lrms=${active_lrms}/${min_lrms}, ha.shutdown_policy=${shutdown_policy} ($((SECONDS - start_s))s)"
       if [[ "$shutdown_policy" != "freeze" ]]; then
         log "WARN: ha.shutdown_policy is '${shutdown_policy}' (expected 'freeze')"
       fi
       return 0
     fi
     sleep 5
-    elapsed=$((elapsed + 5))
   done
   log "ERROR: PVE quorum/HA did not become ready within ${K8S_HA_WAIT_SEC}s (quorate=${quorate:-0}, active_lrms=${active_lrms:-0}/${min_lrms})"
   return 1
@@ -424,16 +465,15 @@ wait_for_pve_storage() {
     log "[DRY-RUN] wait_for_pve_storage ${K8S_REQUIRED_STORAGE} (timeout=${K8S_HA_WAIT_SEC}s)"
     return 0
   fi
-  local elapsed=0 storage_json avail_count
-  while (( elapsed < K8S_HA_WAIT_SEC )); do
+  local start_s=$SECONDS storage_json avail_count
+  while (( SECONDS - start_s < K8S_HA_WAIT_SEC )); do
     storage_json="$(pve_get_json "/cluster/resources?type=storage")"
     avail_count="$(jq -r --arg s "$K8S_REQUIRED_STORAGE" '[.[] | select(.storage==$s and .status=="available")] | length' <<<"${storage_json:-[]}" 2>/dev/null || echo 0)"
     if (( avail_count > 0 )); then
-      log "PVE storage ${K8S_REQUIRED_STORAGE} is available on ${avail_count} node(s) (${elapsed}s)"
+      log "PVE storage ${K8S_REQUIRED_STORAGE} is available on ${avail_count} node(s) ($((SECONDS - start_s))s)"
       return 0
     fi
     sleep 5
-    elapsed=$((elapsed + 5))
   done
   log "ERROR: PVE storage ${K8S_REQUIRED_STORAGE} not available within ${K8S_HA_WAIT_SEC}s"
   return 1
@@ -444,21 +484,20 @@ wait_for_k8s_api_ready() {
     log "[DRY-RUN] wait_for_k8s_api_ready ${K8S_API_URL}/readyz (timeout=${K8S_API_WAIT_SEC}s)"
     return 0
   fi
-  local elapsed=0 body token=""
+  local start_s=$SECONDS body token=""
   local -a tls_opts=() auth_opts=()
   [[ "$K8S_INSECURE_TLS" == "1" ]] && tls_opts=(-k)
   if [[ -s "$K8S_TOKEN_FILE" ]]; then
     token="$(tr -d '\r\n' <"$K8S_TOKEN_FILE")"
     auth_opts=(-H "Authorization: Bearer ${token}")
   fi
-  while (( elapsed < K8S_API_WAIT_SEC )); do
+  while (( SECONDS - start_s < K8S_API_WAIT_SEC )); do
     body="$(curl -sS --max-time 3 "${tls_opts[@]}" "${auth_opts[@]}" "${K8S_API_URL}/readyz" 2>/dev/null || true)"
     if [[ "$body" == "ok" ]]; then
-      log "OK: k8s API ${K8S_API_URL}/readyz is ok (${elapsed}s)"
+      log "OK: k8s API ${K8S_API_URL}/readyz is ok ($((SECONDS - start_s))s)"
       return 0
     fi
     sleep 5
-    elapsed=$((elapsed + 5))
   done
   log "ERROR: k8s API (${K8S_API_URL}/readyz) did not return 'ok' within ${K8S_API_WAIT_SEC}s"
   return 1
@@ -481,12 +520,12 @@ ensure_k8s_vm_started() {
       log "HA ${sid} is in '${cur_state}'; resetting requested state stopped -> started..."
       pve_api_write PUT "/cluster/ha/resources/${sid}" --data-urlencode "state=stopped" || true
       sleep 2
-      pve_api_write PUT "/cluster/ha/resources/${sid}" --data-urlencode "state=started"
+      pve_api_write PUT "/cluster/ha/resources/${sid}" --data-urlencode "state=started" || return 1
     elif [[ "$ha_state" == "started" ]]; then
       log "HA ${sid} requested=started (current=${cur_state})"
     else
       log "Setting HA ${sid} state=started (was requested=${ha_state}, current=${cur_state})..."
-      pve_api_write PUT "/cluster/ha/resources/${sid}" --data-urlencode "state=started"
+      pve_api_write PUT "/cluster/ha/resources/${sid}" --data-urlencode "state=started" || return 1
     fi
     return 0
   fi
@@ -595,21 +634,21 @@ wait_for_k8s_nodes_ready() {
     log "[DRY-RUN] wait_for_k8s_nodes_ready expected=${expected} (timeout=${K8S_NODES_WAIT_SEC}s)"
     return 0
   fi
-  local elapsed=0 nodes_json total_nodes ready_nodes not_ready_names
-  while (( elapsed < K8S_NODES_WAIT_SEC )); do
+  local start_s=$SECONDS elapsed=0 nodes_json total_nodes ready_nodes not_ready_names
+  while (( SECONDS - start_s < K8S_NODES_WAIT_SEC )); do
+    elapsed=$((SECONDS - start_s))
     nodes_json="$(k8s_api_get "/api/v1/nodes")"
     if jq -e '.items' >/dev/null 2>&1 <<<"$nodes_json"; then
       total_nodes="$(jq '.items | length' <<<"$nodes_json")"
       ready_nodes="$(jq '[.items[] | select((.status.conditions[]? | select(.type=="Ready") | .status) == "True")] | length' <<<"$nodes_json")"
       if (( ready_nodes >= expected && ready_nodes == total_nodes )); then
-        log "OK: All ${ready_nodes}/${expected} K8s nodes are Ready (${elapsed}s)"
+        log "OK: All ${ready_nodes}/${expected} K8s nodes are Ready ($((SECONDS - start_s))s)"
         return 0
       fi
       not_ready_names="$(jq -r '.items[] | select((.status.conditions[]? | select(.type=="Ready") | .status) != "True") | .metadata.name' <<<"$nodes_json" | tr '\n' ' ')"
       log "Waiting for K8s nodes Ready (${ready_nodes}/${expected}; not_ready=${not_ready_names:-none}; ${elapsed}s/${K8S_NODES_WAIT_SEC}s)..."
     fi
     sleep 5
-    elapsed=$((elapsed + 5))
   done
   log "ERROR: K8s nodes did not all reach Ready within ${K8S_NODES_WAIT_SEC}s (ready=${ready_nodes:-0}/${expected})"
   return 1
@@ -731,10 +770,11 @@ wait_for_k8s_pods_stable() {
     log "[DRY-RUN] wait_for_k8s_pods_stable namespaces=${K8S_CRITICAL_NAMESPACES} (timeout=${K8S_STABILIZE_WAIT_SEC}s)"
     return 0
   fi
-  local ns_json elapsed=0 pods_json unready_list zombie_count pass=1
+  local ns_json start_s=$SECONDS elapsed=0 pods_json unready_list zombie_count pass=1
   ns_json="$(jq -Rc 'split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))' <<<"$K8S_CRITICAL_NAMESPACES")"
 
-  while (( elapsed < K8S_STABILIZE_WAIT_SEC )); do
+  while (( SECONDS - start_s < K8S_STABILIZE_WAIT_SEC )); do
+    elapsed=$((SECONDS - start_s))
     pods_json="$(k8s_api_get "/api/v1/pods")"
     if jq -e '.items' >/dev/null 2>&1 <<<"$pods_json"; then
       zombie_count="$(jq --argjson nss "$ns_json" '
@@ -756,7 +796,6 @@ wait_for_k8s_pods_stable() {
         log "Detected ${zombie_count} remaining zombie pod(s) in critical namespaces; running purge pass ${pass}/${K8S_STABILIZE_PASSES}..."
         purge_unhealthy_k8s_pods || true
         sleep 5
-        elapsed=$((elapsed + 5))
         continue
       fi
 
@@ -775,13 +814,12 @@ wait_for_k8s_pods_stable() {
       ' <<<"$pods_json" | tr '\n' ' ')"
 
       if [[ -z "$unready_list" ]]; then
-        log "OK: All critical namespaces (${K8S_CRITICAL_NAMESPACES}) stabilized (${elapsed}s)"
+        log "OK: All critical namespaces (${K8S_CRITICAL_NAMESPACES}) stabilized ($((SECONDS - start_s))s)"
         return 0
       fi
       log "Waiting for critical pods Ready (${elapsed}s/${K8S_STABILIZE_WAIT_SEC}s): ${unready_list}"
     fi
     sleep 10
-    elapsed=$((elapsed + 10))
   done
   log "WARN: Critical pods did not fully stabilize within ${K8S_STABILIZE_WAIT_SEC}s: ${unready_list:-unknown}"
   return 1
@@ -853,12 +891,18 @@ cmd_off() {
   local remaining=("${peers[@]:1}")
   [[ -n "$entry_pve" ]] && remaining+=("$entry_pve")
 
+  local -a stopall_pids=()
   for entry in "${remaining[@]}"; do
     IFS='|' read -r name mac ip port <<<"$entry"
     if port_open "$ip" 22; then
       log "Stopping guests on PVE ${name} (${ip}) while quorate..."
-      retry_cmd 2 5 "pvenode stopall on ${name}" ssh_exec "$ip" "pvenode stopall || true" || true
+      ( retry_cmd 2 5 "pvenode stopall on ${name}" ssh_exec "$ip" "pvenode stopall" || true ) &
+      stopall_pids+=($!)
     fi
+  done
+  local pid
+  for pid in "${stopall_pids[@]}"; do
+    wait "$pid" || true
   done
 
   for entry in "${remaining[@]}"; do
@@ -880,19 +924,61 @@ cmd_off() {
 }
 
 cmd_cycle() {
-  local wait_s="${PAPITA_CYCLE_WAIT_SEC:-90}"
+  local default_wait=15 wait_label="PVE power-off settle"
+  if [[ "$SHUTDOWN_TRUENAS" == "true" ]]; then
+    default_wait=90
+    wait_label="TrueNAS power-off"
+  fi
+  local wait_s="${PAPITA_CYCLE_WAIT_SEC:-$default_wait}"
   log "Starting full lab power-cycle (dry_run=${DRY_RUN}, wait=${wait_s}s)..."
   cmd_off
   if [[ "$DRY_RUN" == "true" ]]; then
-    log "[DRY-RUN] sleep ${wait_s}s for TrueNAS power-off before power-on"
+    log "[DRY-RUN] sleep ${wait_s}s for ${wait_label} before power-on"
   else
-    log "Waiting ${wait_s}s for TrueNAS power-off before power-on..."
+    log "Waiting ${wait_s}s for ${wait_label} before power-on..."
     sleep "$wait_s"
   fi
   cmd_on
   log "Full lab power-cycle complete."
 }
 
+check_deps() {
+  local -a deps=(jq curl ssh timeout)
+  [[ "$ACTION" == "on" || "$ACTION" == "cycle" ]] && deps+=(wakeonlan)
+  local cmd missing=()
+  for cmd in "${deps[@]}"; do
+    command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
+  done
+  if (( ${#missing[@]} > 0 )); then
+    log "ERROR: Missing required command(s): ${missing[*]}"
+    exit 1
+  fi
+}
+
+acquire_lock() {
+  [[ "$DRY_RUN" == "true" || "$ACTION" == "status" ]] && return 0
+  command -v flock >/dev/null 2>&1 || return 0
+  local lock_file="${PAPITA_LOCK_FILE:-/run/papita-lab-power.lock}"
+  if [[ ! -w "$(dirname "$lock_file")" ]]; then
+    lock_file="/tmp/papita-lab-power.lock"
+  fi
+  exec 9>"$lock_file"
+  if ! flock -n 9; then
+    log "ERROR: Another papita-lab-power.sh instance is already running (lock: ${lock_file})"
+    exit 1
+  fi
+}
+
+case "$ACTION" in
+  on|off|cycle|k8s-start|k8s-stabilize|status) ;;
+  *)
+    echo "Usage: $0 {on|off|cycle|k8s-start|k8s-stabilize|status} [--dry-run] [--with-truenas] [--skip-k8s] [--skip-k8s-stabilize]" >&2
+    exit 2
+    ;;
+esac
+
+check_deps
+acquire_lock
 load_targets
 
 case "$ACTION" in
@@ -902,8 +988,4 @@ case "$ACTION" in
   k8s-start)     cmd_k8s_start ;;
   k8s-stabilize) cmd_k8s_stabilize ;;
   status)        cmd_status ;;
-  *)
-    echo "Usage: $0 {on|off|cycle|k8s-start|k8s-stabilize|status} [--dry-run] [--with-truenas] [--skip-k8s] [--skip-k8s-stabilize]" >&2
-    exit 2
-    ;;
 esac
