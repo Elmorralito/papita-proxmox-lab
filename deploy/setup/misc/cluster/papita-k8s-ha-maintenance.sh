@@ -595,28 +595,44 @@ run_k8s_maintenance() {
 
     mapfile -t stale_pods < <(jq -r --argjson cutoff "$cutoff_epoch" '
         .items[]
-        | select(.status.phase == "Succeeded" or .status.phase == "Failed" or .status.reason == "Evicted")
+        | select((.metadata.annotations["kubernetes.io/config.mirror"] // "") == "")
+        | (.status.phase // "") as $phase
+        | (.status.reason // "") as $reason
+        | ([.status.containerStatuses[]?, .status.initContainerStatuses[]?]
+           | any(.state.terminated.reason? == "ContainerStatusUnknown" or .state.waiting.reason? == "ContainerStatusUnknown")) as $csu
         | (.status.startTime // .metadata.creationTimestamp // "") as $ts
-        | select($ts != "")
-        | select(($ts | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) <= $cutoff)
-        | "\(.metadata.namespace)\t\(.metadata.name)\t\(.status.phase)"
+        | select(
+            (
+              ($phase == "Unknown" or $reason == "NodeLost" or $csu)
+              and ((.metadata.ownerReferences // [] | length) > 0)
+            )
+            or (
+              ($phase == "Succeeded" or $phase == "Failed" or $reason == "Evicted")
+              and $ts != ""
+              and (($ts | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) <= $cutoff)
+            )
+          )
+        | (if ($phase == "Unknown" or $reason == "NodeLost" or $csu) then "force" else "graceful" end) as $mode
+        | "\(.metadata.namespace)\t\(.metadata.name)\t\(if $csu then "ContainerStatusUnknown" else $phase end)\t\($mode)"
     ' <<<"$pods_json")
 
-    local ns name phase http_code
+    local ns name phase mode qs http_code
     for entry in "${stale_pods[@]}"; do
-        IFS=$'\t' read -r ns name phase <<<"$entry"
+        IFS=$'\t' read -r ns name phase mode <<<"$entry"
         if [[ "$DRY_RUN" == "1" ]]; then
-            log_info "[dry-run] Would delete ${phase} pod ${ns}/${name}"
+            log_info "[dry-run] Would delete ${phase} pod ${ns}/${name} (mode=${mode})"
             deleted_count=$((deleted_count + 1))
             continue
         fi
         local -a tls_opts=()
         [[ "$K8S_INSECURE_TLS" == "1" ]] && tls_opts=(-k)
+        qs=""
+        [[ "$mode" == "force" ]] && qs="?gracePeriodSeconds=0"
         http_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "${tls_opts[@]}" \
             -X DELETE \
             -H "Authorization: Bearer ${token}" \
-            "${K8S_API_URL}/api/v1/namespaces/${ns}/pods/${name}" || echo "000")"
-        if [[ "$http_code" == "200" || "$http_code" == "202" ]]; then
+            "${K8S_API_URL}/api/v1/namespaces/${ns}/pods/${name}${qs}" || echo "000")"
+        if [[ "$http_code" == "200" || "$http_code" == "202" || "$http_code" == "404" ]]; then
             deleted_count=$((deleted_count + 1))
         elif [[ "$http_code" == "403" ]]; then
             if [[ "$forbidden_seen" == "0" ]]; then
@@ -630,7 +646,7 @@ run_k8s_maintenance() {
     done
 
     TRACK_DELETED_PODS=$deleted_count
-    log_info "K8s pod cleanup: deleted=${deleted_count} stale (Succeeded/Failed/Evicted > ${POD_CLEANUP_MIN_AGE_HOURS}h) pods."
+    log_info "K8s pod cleanup: deleted=${deleted_count} stale/zombie (Unknown/NodeLost/ContainerStatusUnknown or Succeeded/Failed/Evicted > ${POD_CLEANUP_MIN_AGE_HOURS}h) pods."
 }
 
 _record_tracking_and_ship_logs() {
