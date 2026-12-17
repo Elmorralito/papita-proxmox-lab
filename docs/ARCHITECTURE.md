@@ -19,17 +19,17 @@ Workstation (Tailscale / LAN)
 LAN 172.16.0.0/16  ◄── OpenWrt LAN (gateway 172.16.0.1)
 ```
 
-| Role                      | Host / ID                        | Notes                                                                                                                     |
-| ------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| PVE cluster               | `pvecm-oldtimers`                | Corosync on LAN `ring0`                                                                                                   |
-| PVE nodes                 | `pve-001`, `pve-003`, `pve-004`  | LAN `.101`, `.103`, `.104` (`pve-002` retired)                                                                            |
-| LAN / Tailscale router    | OpenWrt `openwrt-pi`             | Advertises `172.16.0.0/16`; managed via `openwrt-mcp`                                                                     |
-| Shared storage            | TrueNAS `172.16.0.236`           | Pool `main_data_storage` → NFS                                                                                            |
-| QDevice                   | `172.16.0.99`                    | `corosync-qnetd` + Grafana (guardrailed) — **not** TrueNAS                                                                |
-| Postgres (core)           | CT `230` `172.16.20.10`          | `misc-core-postgres` (`2c / 4 GiB`, `truenas-nfs-main` on `pve-001`)                                                      |
-| Metrics                   | CT `231` `172.16.20.11`          | Prometheus `:9090`, Alertmanager `:9093` (`4c / 8 GiB`, `pve-001`)                                                        |
-| CI runner                 | CT `232` `172.16.20.12`          | `papita-lab-runner` self-hosted GHA runner (`2c / 2 GiB`, `local-lvm` on `pve-001`)                                       |
-| AI inference (bare metal) | `barely-ai-agent` `172.16.0.105` | FinSentQwen-14B (`Qwen3-14B` + LoRA) llama.cpp `:8080` (GPU) + Kev-0.8B `:8009` (CPU); see `deploy/setup/misc/barely-ai/` |
+| Role                      | Host / ID                                  | Notes                                                                                                                     |
+| ------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| PVE cluster               | `pvecm-oldtimers`                          | Corosync on LAN `ring0`                                                                                                   |
+| PVE nodes                 | `pve-001`, `pve-002`, `pve-003`, `pve-004` | LAN `.101`, `.102`, `.103`, `.104`                                                                                        |
+| LAN / Tailscale router    | OpenWrt `openwrt-pi`                       | Advertises `172.16.0.0/16`; managed via `openwrt-mcp`                                                                     |
+| Shared storage            | TrueNAS `172.16.0.236`                     | Pool `main_data_storage` → NFS                                                                                            |
+| QDevice                   | `172.16.0.99`                              | `corosync-qnetd` + Grafana (guardrailed) — **not** TrueNAS                                                                |
+| Postgres (core)           | CT `230` `172.16.20.10`                    | `misc-core-postgres` (`2c / 4 GiB`, `truenas-nfs-main` on `pve-001`)                                                      |
+| Metrics                   | CT `231` `172.16.20.11`                    | Prometheus `:9090`, Alertmanager `:9093` (`4c / 8 GiB`, `pve-001`)                                                        |
+| CI runner                 | CT `232` `172.16.20.12`                    | `papita-lab-runner` self-hosted GHA runner (`2c / 2 GiB`, `local-lvm` on `pve-001`)                                       |
+| AI inference (bare metal) | `barely-ai-agent` `172.16.0.105`           | FinSentQwen-14B (`Qwen3-14B` + LoRA) llama.cpp `:8080` (GPU) + Kev-0.8B `:8009` (CPU); see `deploy/setup/misc/barely-ai/` |
 
 ---
 
@@ -57,10 +57,9 @@ Node LAN IPs (corosync `ring0_addr`):
 | Node      | `ring0` / LAN IP |
 | --------- | ---------------- |
 | `pve-001` | `172.16.0.101`   |
+| `pve-002` | `172.16.0.102`   |
 | `pve-003` | `172.16.0.103`   |
 | `pve-004` | `172.16.0.104`   |
-
-_(Retired: `pve-002` / `172.16.0.102` removed from Corosync.)_
 
 TrueNAS NFS server: **`172.16.0.236`** (`default.truenas.nfs.env`). Lab LAN gateway for clients is **`172.16.0.1`** (OpenWrt) — see Tailscale / OpenWrt notes in TIPSNTRICKS.
 
@@ -76,12 +75,12 @@ Tailscale: **OpenWrt** joins the tailnet as the **subnet router** advertising `1
 
 ## 3. Proxmox cluster
 
-| Property          | Value                                                              |
-| ----------------- | ------------------------------------------------------------------ |
-| Cluster name      | `pvecm-oldtimers`                                                  |
-| Members           | 3 (`pve-001`, `pve-003`, `pve-004`; `36 vCPU / 93.16 GiB` raw RAM) |
-| Quorum transport  | Corosync over LAN (`vmbr0` / `ring0`)                              |
-| Main / entry node | `pve-001` (`172.16.0.101`) — common target for `deploy/proxmox.sh` |
+| Property          | Value                                                                        |
+| ----------------- | ---------------------------------------------------------------------------- |
+| Cluster name      | `pvecm-oldtimers`                                                            |
+| Members           | 4 (`pve-001`, `pve-002`, `pve-003`, `pve-004`; `52 vCPU / ~124 GiB` raw RAM) |
+| Quorum transport  | Corosync over LAN (`vmbr0` / `ring0`)                                        |
+| Main / entry node | `pve-001` (`172.16.0.101`) — common target for `deploy/proxmox.sh`           |
 
 Orchestration entrypoints:
 
@@ -125,7 +124,7 @@ Quorum math (3 PVE + QDevice): 4 votes → quorum 3 → cluster stays quorate wi
 | Setting                     | Value (from `default.truenas.nfs.env`)                                                                                      |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Rule / group name           | `papita-ha`                                                                                                                 |
-| `HA_NODES`                  | `pve-001,pve-003,pve-004`                                                                                                   |
+| `HA_NODES`                  | `pve-001,pve-002,pve-003,pve-004`                                                                                           |
 | `HA_AUTO_ENROLL_NFS_GUESTS` | `0`                                                                                                                         |
 | `HA_SHUTDOWN_POLICY`        | `freeze` — HA guests are not recovered elsewhere on node shutdown/reboot; required by MCP power tools (`pve_get_ha_status`) |
 
@@ -201,12 +200,12 @@ Re-checked against Proxmox REST APIs on **2026-12-04** (`proxmox-ve-mcp`), with 
 
 ### 8.1 Cluster / guests
 
-| Check                | Result                                                                                                          |
-| -------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Cluster              | `pvecm-oldtimers`, **3** nodes, **quorate** (`quorate=1` via `/cluster/status`)                                 |
-| Nodes online         | `pve-001` `.101` (`12c / 31.04 GiB`), `pve-003` `.103` (`16c / 31.09 GiB`), `pve-004` `.104` (`8c / 31.03 GiB`) |
-| Keepers on `pve-001` | `CT 230` (`misc-core-postgres`), `CT 231` (`k8s-monitor`), `CT 232` (`papita-lab-runner`)                       |
-| Retired guests       | `VM 100` (`pfSense-FW001`), `VM 101` (`Fedora-Testing`) absent; `pve-002` removed                               |
+| Check                | Result                                                                                                                                             |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cluster              | `pvecm-oldtimers`, **3** nodes, **quorate** (`quorate=1` via `/cluster/status`)                                                                    |
+| Nodes online         | `pve-001` `.101` (`12c / 31.04 GiB`), `pve-002` `.102` (`16c / 31 GiB`), `pve-003` `.103` (`16c / 31.09 GiB`), `pve-004` `.104` (`8c / 31.03 GiB`) |
+| Keepers on `pve-001` | `CT 230` (`misc-core-postgres`), `CT 231` (`k8s-monitor`), `CT 232` (`papita-lab-runner`)                                                          |
+| Retired guests       | `VM 100` (`pfSense-FW001`), `VM 101` (`Fedora-Testing`) absent                                                                                     |
 
 True `pvecm` / QDevice vote detail still requires SSH (`pvecm status`) — not fully exposed on REST.
 
