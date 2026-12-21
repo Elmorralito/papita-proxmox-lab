@@ -1,7 +1,9 @@
 # Proxmox Ops & MCP Migration State
 
-**Snapshot:** `2026-12-06 ~22:50 UTC` (`17:50 ET`)
-**Tracking epic:** [`papita-terraform-proxmox-lab#127`](https://github.com/Elmorralito/papita-terraform-proxmox-lab/issues/127)
+> **Superseded (2026-12-21).** Epic [#127](https://github.com/Elmorralito/papita-terraform-proxmox-lab/issues/127) is replaced by Compose-on-PVE. Active ops checklist: [compose-pve-stabilize.md](./compose-pve-stabilize.md). Argo CD / CT-SYNC stay only until P5 decommission. No new Argo work.
+
+**Archival snapshot:** `2026-12-06 ~22:50 UTC` (`17:50 ET`) — Argo / `k8s-ha` notes below are historical.
+**Tracking epic:** [#127](https://github.com/Elmorralito/papita-terraform-proxmox-lab/issues/127) — **superseded**
 **Hub migration state:** [`papita-terraform-proxmox-lab/docs/MIGRATION-STATE.md`](https://github.com/Elmorralito/papita-terraform-proxmox-lab/blob/main/docs/MIGRATION-STATE.md)
 **Architecture baseline:** [docs/ARCHITECTURE.md](./ARCHITECTURE.md)
 
