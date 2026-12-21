@@ -39,6 +39,7 @@ RUNBOOK_REFS: dict[str, str] = {
     "truenas_create_dataset": "deploy/setup/misc/cluster/default.truenas.nfs.env",
     "truenas_update_nfs_share": "docs/TIPSNTRICKS.md#quorum-qdevice-truenas-nfs-and-ha-path-b",
     "truenas_dismiss_alert": "docs/TIPSNTRICKS.md",
+    "truenas_start_scrub": "docs/TIPSNTRICKS.md#truenas-scale--storage-pools-scrutiny-and-uptime-kuma",
     "truenas_shutdown": "docs/MCP_POWER_PLAN.md — shutdown sequence step 6 (delayed, before the entry node)",
     "truenas_reboot": "docs/MCP_POWER_PLAN.md — reboot only with PVE nodes off or NFS guests stopped",
 }

@@ -30,6 +30,7 @@ from truenas_mcp.tools.system import (
 from truenas_mcp.tools.writes import (
     truenas_create_dataset_impl,
     truenas_dismiss_alert_impl,
+    truenas_start_scrub_impl,
     truenas_update_nfs_share_impl,
 )
 
@@ -198,6 +199,12 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
     async def truenas_dismiss_alert(alert_id: str, confirm: bool) -> str:
         """Dismiss an active alert (requires confirm=true)."""
         return await truenas_dismiss_alert_impl(alert_id, confirm=confirm)
+
+    @mcp.tool(name="truenas_start_scrub")
+    @_track("truenas_start_scrub", ToolClass.WRITE)
+    async def truenas_start_scrub(pool: str, confirm: bool) -> str:
+        """Start a ZFS scrub on a pool (requires confirm=true). Returns after the scrub is running."""
+        return await truenas_start_scrub_impl(pool, confirm=confirm)
 
     @mcp.tool(name="truenas_shutdown")
     @_track("truenas_shutdown", ToolClass.DESTRUCTIVE)

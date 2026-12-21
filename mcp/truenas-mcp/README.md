@@ -81,6 +81,7 @@ All write tools require **`confirm=true`**.
 | `truenas_create_dataset`   | `pool.dataset.create` | Create ZFS dataset       |
 | `truenas_update_nfs_share` | `sharing.nfs.update`  | Enable/disable NFS share |
 | `truenas_dismiss_alert`    | `alert.dismiss`       | Dismiss active alert     |
+| `truenas_start_scrub`      | `pool.scrub.scrub`    | Start a pool scrub (`START` only; does not wait) |
 
 ## Power tools (destructive — [MCP_POWER_PLAN.md](../../docs/MCP_POWER_PLAN.md))
 

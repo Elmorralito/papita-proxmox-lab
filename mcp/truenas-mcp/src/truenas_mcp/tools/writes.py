@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import time
+from datetime import UTC, datetime
 from typing import Any
 
+from truenas_mcp.client.errors import TnasApiError
 from truenas_mcp.client.jobs import wait_for_job as poll_middleware_job
 from truenas_mcp.context import get_client
-from truenas_mcp.tools.helpers import parse_model, redact_sensitive, require_confirm
+from truenas_mcp.tools.helpers import normalize_list, parse_model, redact_sensitive, require_confirm
 from truenas_mcp.tools.response import ok_response, write_tool_handler
-from truenas_mcp.tools.schemas import CreateDatasetInput, DismissAlertInput, UpdateNfsShareInput
+from truenas_mcp.tools.schemas import CreateDatasetInput, DismissAlertInput, StartScrubInput, UpdateNfsShareInput
 
 
 @write_tool_handler("truenas_create_dataset", audit_fields=("pool", "name"))
@@ -95,4 +97,92 @@ async def truenas_dismiss_alert_impl(alert_id: str, *, confirm: bool) -> str:
         "truenas_dismiss_alert",
         {"alert_id": parsed.alert_id, "dismissed": True},
         duration_ms=duration_ms,
+    )
+
+
+def _pool_by_name(pools: list[dict[str, Any]], name: str) -> dict[str, Any] | None:
+    """Return the pool.query row whose name matches *name*."""
+    for pool in pools:
+        if pool.get("name") == name:
+            return pool
+    return None
+
+
+def _scan_state(pool: dict[str, Any]) -> tuple[str, str]:
+    """Return uppercase (function, state) from a pool scan object."""
+    scan = pool.get("scan")
+    if not isinstance(scan, dict):
+        return "", ""
+    return str(scan.get("function") or "").upper(), str(scan.get("state") or "").upper()
+
+
+def _scan_started_recently(pool: dict[str, Any], *, max_age_sec: float = 600.0) -> bool:
+    """True when the pool scan start timestamp is within *max_age_sec* of now."""
+    scan = pool.get("scan")
+    if not isinstance(scan, dict):
+        return False
+    start = scan.get("start_time")
+    raw = start.get("$date") if isinstance(start, dict) else start
+    if not isinstance(raw, (int, float)):
+        return False
+    start_sec = float(raw) / 1000.0 if raw > 10_000_000_000 else float(raw)
+    age = datetime.now(UTC).timestamp() - start_sec
+    return 0.0 <= age <= max_age_sec
+
+
+@write_tool_handler("truenas_start_scrub", audit_fields=("pool",))
+async def truenas_start_scrub_impl(pool: str, *, confirm: bool) -> str:
+    """Start a scrub on an ONLINE pool (requires confirm=true). Does not wait for completion."""
+    started = time.perf_counter()
+    parsed = parse_model(StartScrubInput, pool=pool, confirm=confirm)
+    require_confirm(parsed.confirm)
+    client = get_client()
+    current = _pool_by_name(normalize_list(await client.call("pool.query")), parsed.pool)
+    if current is None:
+        raise ValueError(f"Pool not found: {parsed.pool}")
+    status = str(current.get("status") or "")
+    if status != "ONLINE":
+        raise ValueError(f"Pool {parsed.pool} is {status}; scrub requires ONLINE")
+    function, state = _scan_state(current)
+    if state == "SCANNING":
+        raise ValueError(f"Pool {parsed.pool} already has a {function or 'scan'} in progress")
+
+    warnings: list[str] = []
+    job_id: int | None = None
+    submitted = False
+    try:
+        result = await client.call("pool.scrub.scrub", [parsed.pool, "START"])
+        submitted = True
+        job_id = result if isinstance(result, int) else None
+    except TnasApiError as exc:
+        # A blocking job wait can hit the WebSocket timeout, which the client maps to CONNECTION_ERROR.
+        if exc.code not in {"TIMEOUT", "CONNECTION_ERROR"}:
+            raise
+        warnings.append("pool.scrub.scrub timed out waiting for the job result; confirming the pool scan started")
+
+    after = _pool_by_name(normalize_list(await client.call("pool.query")), parsed.pool)
+    if after is None:
+        raise ValueError(f"Pool {parsed.pool} disappeared after scrub start")
+    after_function, after_state = _scan_state(after)
+    started_now = after_state == "SCANNING" or (
+        after_state == "FINISHED" and after_function == "SCRUB" and _scan_started_recently(after)
+    )
+    if not started_now and not submitted and job_id is None:
+        raise ValueError(f"Scrub start for {parsed.pool} was not confirmed; scan state is {after_state or 'unknown'}")
+    if not started_now:
+        warnings.append("Scrub job submitted; scan is not SCANNING yet. Re-check with truenas_list_pools")
+    elif after_state == "FINISHED":
+        warnings.append("Pool scan reports FINISHED immediately; verify with truenas_list_pools")
+
+    duration_ms = int((time.perf_counter() - started) * 1000)
+    return ok_response(
+        "truenas_start_scrub",
+        {
+            "pool": parsed.pool,
+            "action": "START",
+            "job_id": job_id,
+            "scan": redact_sensitive(after.get("scan")),
+        },
+        duration_ms=duration_ms,
+        warnings=warnings,
     )

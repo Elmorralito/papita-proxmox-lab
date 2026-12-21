@@ -21,6 +21,7 @@ Onboarding: [README.md](../README.md). API key setup: [API_KEY_SETUP.md](./API_K
 - **v1 delivered:** **Read-only** — 10 MCP tools (v0.1).
 - **v1.1 delivered:** +5 read tools (API key check, SMART, alert policies, reporting, apps/Scrutiny).
 - **v2 delivered:** 3 gated write tools (`confirm=true`); no destructive operations.
+- **Scrub start:** gated `truenas_start_scrub` (`pool.scrub.scrub` `START`, `confirm=true`); does not wait for the long-running job.
 - **Power phase (docs/MCP_POWER_PLAN.md):** FR-902 reversed — 2 destructive tools `truenas_shutdown` / `truenas_reboot` behind NFS-client, running-job, `confirm`, `reason`, and `plan_only` guards.
 - **Auth:** API key via `auth.login_with_api_key` on persistent WebSocket; **wss:// only** (keys revoked over HTTP).
 - **Positioning vs official:** [truenas/truenas-mcp](https://github.com/truenas/truenas-mcp) (Go, research preview, broad coverage) remains the upstream reference. This package is **papita-native**: Poetry, `deploy/mcp.sh`, runbook traceability, lab NFS/HA focus — not a fork of the official binary.
@@ -119,6 +120,7 @@ Workstation (Cursor / deploy scripts)
 | FR-010 | List pools + status         | Must     | `pool.query`              | **Met** | `truenas_list_pools`       |
 | FR-011 | List datasets + utilization | Must     | `pool.dataset.query`      | **Met** | `truenas_list_datasets`    |
 | FR-012 | Pool scrub tasks/status     | Should   | `pool.scrub.query`        | **Met** | `truenas_list_scrub_tasks` |
+| FR-015 | Start a pool scrub          | Should   | `pool.scrub.scrub` START  | **Met** | `truenas_start_scrub`      |
 | FR-013 | Snapshot tasks              | Could    | `pool.snapshottask.query` | **N/A** | v1.1                       |
 | FR-014 | Warn on degraded pools      | Must     | Derived from `pool.query` | **Met** | `pool_health_warnings()`   |
 
@@ -242,6 +244,7 @@ Documented in `BASH_ONLY_WORKFLOWS` (`constants.py`).
 | `truenas_create_dataset`   | write | `pool.dataset.create` | `confirm=true` |
 | `truenas_update_nfs_share` | write | `sharing.nfs.update`  | `confirm=true` |
 | `truenas_dismiss_alert`    | write | `alert.dismiss`       | `confirm=true` |
+| `truenas_start_scrub`      | write | `pool.scrub.scrub`    | `confirm=true`; `START` only; ONLINE pool; refuse if a scan is already running |
 
 #### Destructive power tools (FR-902)
 
@@ -302,3 +305,4 @@ Documented in `BASH_ONLY_WORKFLOWS` (`constants.py`).
 | ------- | ---------- | -------------------------------------------------------------------------------- |
 | 0.1     | 2026-06-16 | Initial requirements from v0.1.0a1 implementation + lab discovery                |
 | 0.2     | 2026-06-16 | v1.1 read tools, v2 gated writes, Scrutiny/Uptime Kuma lab split, SMOKE_TESTS.md |
+| 0.3     | 2026-12-21 | Gated `truenas_start_scrub` (`pool.scrub.scrub` START) |

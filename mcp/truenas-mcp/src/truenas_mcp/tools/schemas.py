@@ -74,6 +74,17 @@ class DismissAlertInput(ConfirmInput):
     alert_id: str = Field(min_length=1, description="Alert uuid from alert.list")
 
 
+class StartScrubInput(ConfirmInput):
+    """Start a ZFS scrub on a named pool."""
+
+    pool: str = Field(
+        min_length=1,
+        max_length=64,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$",
+        description="Pool name from pool.query (e.g. main_data_storage)",
+    )
+
+
 class PowerInput(BaseModel):
     """Guarded NAS shutdown/reboot request."""
 
