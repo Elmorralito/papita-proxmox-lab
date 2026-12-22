@@ -6,13 +6,13 @@ description: >-
   "${CURSOR_HOME:-${HOME}/.cursor}/mcp.json"
   (mcpServers.truenas.env). Use when checking NAS health, ZFS pools/datasets,
   disks/SMART, NFS HA export, alerts, apps (Scrutiny), jobs/scrubs, smoke
-  tests, gated dataset/NFS-share/alert writes, or guarded NAS shutdown/reboot.
+  tests, gated dataset/NFS-share/alert/scrub-start writes, or guarded NAS shutdown/reboot.
   Do not use for NIC/IP changes, app catalog install, SMB, QDevice, or Uptime Kuma.
 ---
 
 # truenas MCP
 
-Package: `mcp/truenas-mcp` · Cursor server name: **`truenas`** · 21 tools (16 read, 3 write, 2 destructive). Spec: [README](../../../mcp/truenas-mcp/README.md). Do not paste the README into context.
+Package: `mcp/truenas-mcp` · Cursor server name: **`truenas`** · 22 tools (16 read, 4 write, 2 destructive). Spec: [README](../../../mcp/truenas-mcp/README.md). Do not paste the README into context.
 
 Token design: call **1–3 tools**, summarize, never dump envelopes. Unload unused MCP servers; this skill does not load proxmox-ve/pfSense.
 
@@ -90,6 +90,7 @@ Usage:
 | Create dataset     | `truenas_create_dataset`                                                        |
 | Enable/disable NFS | `truenas_update_nfs_share` (`share_id`)                                         |
 | Dismiss alert      | `truenas_dismiss_alert`                                                         |
+| Start pool scrub   | `truenas_start_scrub` (`pool`, `confirm=true`; START only)                      |
 | NAS power          | `truenas_shutdown` / `truenas_reboot` (**destructive**; `plan_only=true` first) |
 
 Writes: **`confirm=true` required**. Optional `wait_for_job=true` on dataset/NFS updates. No interface or catalog tools. Power tools need `confirm=true` + `reason`; never auto-run them. They refuse while NFS clients outside `expected_clients` are connected or a scrub/replication/update runs (`force=true` overrides). Full-lab order: PVE peers off → `truenas_shutdown(delay_s≈300, expected_clients=["172.16.0.101"])` → entry PVE node last (the NAS is only reachable through its router guest). Drive the PVE side with `pve_shutdown_cluster` (stops at `ready_for_nas`, whose `next_steps` names this call); runbook: `docs/TIPSNTRICKS.md` → "Full-lab shutdown / startup via MCP".

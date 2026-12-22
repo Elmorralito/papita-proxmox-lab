@@ -10,6 +10,7 @@ from truenas_mcp.tools.schemas import (
     CreateDatasetInput,
     DismissAlertInput,
     ReportingDataInput,
+    StartScrubInput,
     UpdateNfsShareInput,
 )
 
@@ -34,6 +35,11 @@ def test_update_nfs_share_input() -> None:
 def test_dismiss_alert_input() -> None:
     parsed = DismissAlertInput(alert_id="abc-123", confirm=True)
     assert parsed.alert_id == "abc-123"
+
+
+def test_start_scrub_input() -> None:
+    parsed = StartScrubInput(pool="main_data_storage", confirm=True)
+    assert parsed.pool == "main_data_storage"
 
 
 def test_reporting_data_defaults() -> None:

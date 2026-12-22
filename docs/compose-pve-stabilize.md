@@ -8,31 +8,40 @@ Placeholders: `<LAB_DOMAIN>`, `192.0.2.0/24`, node short names `pve-001`…`pve-
 
 ## Live baseline (re-check before each gate)
 
-| Check | Expected | Last read (2026-12-21) |
-| --- | --- | --- |
-| Cluster nodes | 4/4 online | Confirmed |
-| Quorum / QDevice | Quorate; QDevice connected | Confirmed |
-| HA `shutdown_policy` | `freeze` | Confirmed |
-| HA LRM members | `pve-001`, `pve-003`, `pve-004` active; `pve-002` idle until rejoin closes | Confirmed |
-| Guests 230–233, 242, 245, 246 | Running | Confirmed |
-| Compose app / edge / Hatchet CT | Absent | Confirmed |
-| NAS pools | ONLINE | Confirmed |
+| Check                           | Expected                                                              | Last read (2026-12-21)                                                                   |
+| ------------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Cluster nodes                   | 4/4 online                                                            | Confirmed                                                                                |
+| Quorum / QDevice                | Quorate; QDevice connected                                            | Confirmed                                                                                |
+| HA `shutdown_policy`            | `freeze`                                                              | Confirmed                                                                                |
+| HA LRM members                  | all four nodes in HA affinity; LRM idle on a node with no HA guests   | Confirmed after PR #154 apply                                                            |
+| Guests 230–233, 242, 245, 246   | Running                                                               | Confirmed                                                                                |
+| Compose app / edge / Hatchet CT | Absent                                                                | Confirmed                                                                                |
+| NAS pools                       | ONLINE; HA NFS stays on `main_data_storage` until a gated reconfigure | Confirmed 2026-12-21: `main_data_storage` ~5.4 TiB free; `core-components` ~452 GiB free |
 
 ## Gate items
 
-### 1. Node-2 rejoin (keep out of HA placement until done)
+### 1. Node-2 rejoin
 
-- [ ] apt lists refresh clean on `pve-002`
-- [ ] Wake-on-LAN MAC set and `nic0` Wake-on `g`
-- [ ] HA affinity decisions recorded; **do not** add `pve-002` to `ha_member_nodes` in hub `cluster-facts` until the items above close
-- [ ] Hub facts PR + approved apply only when ready
+Live read 2026-12-21 after hub PR #154 apply: `pve-002` is a full HA member.
+Affinity rings include it. No HA guests currently run there, so LRM stays idle.
+
+- [x] apt lists refresh clean on `pve-002` — `apt-get update` succeeded; security/updates indexes dated the same day
+- [x] Wake-on-LAN MAC set and `nic0` Wake-on `g` — `pvenode` WoL MAC matches `nic0`
+- [x] HA affinity decision recorded: `pve-002` is a full HA member on the sorted four-node ring
+- [x] Hub facts PR + approved apply — PR #154 merged and Atlantis apply succeeded
 
 ### 2. NAS tier 0
 
-- [ ] USB topology and alerting documented
-- [ ] Snapshots + scrub/SMART schedule reviewed
-- [ ] Unused `oci-images` export reviewed
-- [ ] CT-RUNNER rootfs move to `local-lvm` only after an approved Terraform plan
+Live read 2026-12-21. Pools `core-components` and `main_data_storage` ONLINE, last scrub errors 0.
+
+Capacity read the same day: `main_data_storage` 5.44 TiB raw / ~23 GiB used / ~5.4 TiB free (two striped mirrors). `core-components` 456 GiB raw / ~3.7 GiB used / ~452 GiB free (stripe `sdc`+`sdd`, no mirror). Current NFS exports stay on `/mnt/main_data_storage`.
+
+- [x] USB topology and alerting documented — `main_data_storage` mirror-0 is USB (`sdf`+`sdg`); TrueNAS has raised WARNING `PoolUSBDisks` for that pair. Keep that alert. `mirror-1` is ATA/internal (`sdb`+`sde`). `core-components` is two disks (`sdc`+`sdd`) with no mirror. Scrutiny app RUNNING.
+- [x] Pool roles reviewed — keep HA NFS off `core-components` (no redundancy, ~12× less free space, apps pool). Do not pin NFS to one vdev of the live striped `main_data_storage` pool.
+- [ ] HA NFS reconfigure (gated, not applied) — shrink `main_data_storage` to ATA/internal `mirror-1` only (`sdb`+`sde`, ~1.8 TiB). Create a separate USB pool on the freed `mirror-0` disks (`sdf`+`sdg`, ~3.6 TiB) and use it as the on-box snapshot/replication target for the main pool. USB is still a vdev inside the live stripe, not its own pool. Requires off-box copy, then vdev remove or destroy/recreate; cannot pin the live pool. HA capacity drops from ~5.4 TiB to ~1.8 TiB. Do this only after a separate NAS-write yes. Does not replace NAS tier 1 (internal CMR pool). Live read 2026-12-21: pool still ONLINE and striped; ~23 GiB used.
+- [ ] Snapshots + scrub/SMART schedule reviewed — SMART short tests SUCCESS on listed disks. Scrubs enabled weekly; last finished scrub 2026-11-22, none seen on the Sundays since. Snapshot task schedule is not exposed by TrueNAS MCP v1.
+- [x] Unused `oci-images` export reviewed — dataset ~104K, NFS share enabled, no PVE storage ID mounts it. Leave in place until an approved disable.
+- [ ] CT-RUNNER rootfs move to `local-lvm` only after an approved Terraform plan — live CT 232 rootfs is still on `truenas-nfs-main`. Docs that say `local-lvm` are stale.
 
 ### 3. Off-box copies
 
@@ -54,7 +63,7 @@ Placeholders: `<LAB_DOMAIN>`, `192.0.2.0/24`, node short names `pve-001`…`pve-
 
 ## G0 exit
 
-Signed when: backups restorable in a drill, baseline started, node-2 still excluded from HA placement, and the owner accepts the degraded K8s prod path for decommission.
+Signed when: backups restorable in a drill, baseline started, and the owner accepts the degraded K8s prod path for decommission. Node-2 HA membership is already applied.
 
 ## Out of scope here
 
