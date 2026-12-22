@@ -8,15 +8,15 @@ Placeholders: `<LAB_DOMAIN>`, `192.0.2.0/24`, node short names `pve-001`…`pve-
 
 ## Live baseline (re-check before each gate)
 
-| Check | Expected | Last read (2026-12-21) |
-| --- | --- | --- |
-| Cluster nodes | 4/4 online | Confirmed |
-| Quorum / QDevice | Quorate; QDevice connected | Confirmed |
-| HA `shutdown_policy` | `freeze` | Confirmed |
-| HA LRM members | all four nodes in HA affinity; LRM idle on a node with no HA guests | Confirmed after PR #154 apply |
-| Guests 230–233, 242, 245, 246 | Running | Confirmed |
-| Compose app / edge / Hatchet CT | Absent | Confirmed |
-| NAS pools | ONLINE; HA NFS stays on `main_data_storage` until a gated split | Confirmed 2026-12-21: `main_data_storage` 5.29 TiB free; `core-components` 440 GiB free |
+| Check                           | Expected                                                              | Last read (2026-12-21)                                                                   |
+| ------------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Cluster nodes                   | 4/4 online                                                            | Confirmed                                                                                |
+| Quorum / QDevice                | Quorate; QDevice connected                                            | Confirmed                                                                                |
+| HA `shutdown_policy`            | `freeze`                                                              | Confirmed                                                                                |
+| HA LRM members                  | all four nodes in HA affinity; LRM idle on a node with no HA guests   | Confirmed after PR #154 apply                                                            |
+| Guests 230–233, 242, 245, 246   | Running                                                               | Confirmed                                                                                |
+| Compose app / edge / Hatchet CT | Absent                                                                | Confirmed                                                                                |
+| NAS pools                       | ONLINE; HA NFS stays on `main_data_storage` until a gated reconfigure | Confirmed 2026-12-21: `main_data_storage` ~5.4 TiB free; `core-components` ~452 GiB free |
 
 ## Gate items
 
@@ -34,11 +34,11 @@ Affinity rings include it. No HA guests currently run there, so LRM stays idle.
 
 Live read 2026-12-21. Pools `core-components` and `main_data_storage` ONLINE, last scrub errors 0.
 
-Capacity read the same day: `main_data_storage` 5.44 TiB raw / 22.8 GiB used / 5.29 TiB free (two striped mirrors). `core-components` 456 GiB raw / 1.79 GiB used / 440 GiB free (stripe `sda`+`sde`, no mirror). Current NFS exports stay on `/mnt/main_data_storage`.
+Capacity read the same day: `main_data_storage` 5.44 TiB raw / ~23 GiB used / ~5.4 TiB free (two striped mirrors). `core-components` 456 GiB raw / ~3.7 GiB used / ~452 GiB free (stripe `sdc`+`sdd`, no mirror). Current NFS exports stay on `/mnt/main_data_storage`.
 
-- [x] USB topology and alerting documented — `main_data_storage` mirror-0 is USB (`sdf`+`sdg`); TrueNAS WARNING `PoolUSBDisks` is active. Keep that alert. `mirror-1` is `sdc`+`sdd`. `core-components` is two disks (`sda`+`sde`) with no mirror. Scrutiny app RUNNING.
+- [x] USB topology and alerting documented — `main_data_storage` mirror-0 is USB (`sdf`+`sdg`); TrueNAS has raised WARNING `PoolUSBDisks` for that pair. Keep that alert. `mirror-1` is ATA/internal (`sdb`+`sde`). `core-components` is two disks (`sdc`+`sdd`) with no mirror. Scrutiny app RUNNING.
 - [x] Pool roles reviewed — keep HA NFS off `core-components` (no redundancy, ~12× less free space, apps pool). Do not pin NFS to one vdev of the live striped `main_data_storage` pool.
-- [ ] HA NFS split (gated, not applied) — rebuild so ATA/internal `mirror-1` (`sdb`+`sde`, ~1.8 TiB) is the HA NFS pool and USB `mirror-0` (`sdf`+`sdg`, ~3.6 TiB) holds complementary workloads (logs, templates, media). Requires evacuate + destroy/recreate; cannot split the live pool. HA free space drops from ~5.4 TiB to ~1.8 TiB. Do this only after an off-box copy and a separate NAS-write yes. Does not replace NAS tier 1 (internal CMR pool). Live read 2026-12-21: pool still ONLINE and striped; ~22.8 GiB used.
+- [ ] HA NFS reconfigure (gated, not applied) — shrink `main_data_storage` to ATA/internal `mirror-1` only (`sdb`+`sde`, ~1.8 TiB). Create a separate USB pool on the freed `mirror-0` disks (`sdf`+`sdg`, ~3.6 TiB) and use it as the on-box snapshot/replication target for the main pool. USB is still a vdev inside the live stripe, not its own pool. Requires off-box copy, then vdev remove or destroy/recreate; cannot pin the live pool. HA capacity drops from ~5.4 TiB to ~1.8 TiB. Do this only after a separate NAS-write yes. Does not replace NAS tier 1 (internal CMR pool). Live read 2026-12-21: pool still ONLINE and striped; ~23 GiB used.
 - [ ] Snapshots + scrub/SMART schedule reviewed — SMART short tests SUCCESS on listed disks. Scrubs enabled weekly; last finished scrub 2026-11-22, none seen on the Sundays since. Snapshot task schedule is not exposed by TrueNAS MCP v1.
 - [x] Unused `oci-images` export reviewed — dataset ~104K, NFS share enabled, no PVE storage ID mounts it. Leave in place until an approved disable.
 - [ ] CT-RUNNER rootfs move to `local-lvm` only after an approved Terraform plan — live CT 232 rootfs is still on `truenas-nfs-main`. Docs that say `local-lvm` are stale.
