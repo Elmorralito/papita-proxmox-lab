@@ -148,10 +148,10 @@ _(Retired and removed: VM `100` `pfSense-FW001`, VM `101` `Fedora-Testing`, and 
 
 ### 6.1 TrueNAS pools
 
-| Pool                | Role                         | Topology (data)                                                        | Approx raw size |
-| ------------------- | ---------------------------- | ---------------------------------------------------------------------- | --------------- |
-| `main_data_storage` | PVE NFS / shared HA capacity | **`mirror-0`** (≈4 TB pair) **+** **`mirror-1`** (≈2 TB pair), striped | ≈5.4 TiB        |
-| `core-components`   | NAS system / apps            | Single disk                                                            | ≈0.23 TiB       |
+| Pool                | Role                         | Topology (data)                                                                                             | Approx raw size |
+| ------------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------- |
+| `main_data_storage` | PVE NFS / shared HA capacity | **`mirror-0`** USB `sdf`+`sdg` (≈3.6 TiB) **+** **`mirror-1`** ATA/internal `sdb`+`sde` (≈1.8 TiB), striped | ≈5.4 TiB        |
+| `core-components`   | NAS system / apps            | Two-disk stripe `sdc`+`sdd`, no mirror                                                                      | ≈0.45 TiB       |
 
 **History (brief):** former pool `misc_data_storage` was destroyed; its disks became `mirror-1` on `main_data_storage`. CT template data was migrated under `main_data_storage/ct-templates`.
 
@@ -223,14 +223,15 @@ True `pvecm` / QDevice vote detail still requires SSH (`pvecm status`) — not f
 
 ### 8.3 TrueNAS pools / NFS
 
-| Check               | Result                                                                    |
-| ------------------- | ------------------------------------------------------------------------- |
-| `misc_data_storage` | **Gone** (destroyed)                                                      |
-| `main_data_storage` | ONLINE / healthy; **mirror-0** (`sdf`+`sdg`) + **mirror-1** (`sde`+`sdc`) |
-| Pool size           | ≈5.44 TiB raw (API `size` ≈ 5.98×10¹² bytes)                              |
-| Datasets            | `ct-templates` (~124 MiB), `logs`, `oci-images` (empty placeholder)       |
-| NFS exports         | `/mnt/main_data_storage`, `…/ct-templates`, `…/logs`                      |
-| NFS hosts ACL       | `.101`–`.104` usable (write verified on `.103` 2026-09-23)                |
+| Check               | Result                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------ |
+| `misc_data_storage` | **Gone** (destroyed)                                                                       |
+| `main_data_storage` | ONLINE / healthy; **mirror-0** USB (`sdf`+`sdg`) + **mirror-1** ATA/internal (`sdb`+`sde`) |
+| `core-components`   | ONLINE / healthy; two-disk stripe (`sdc`+`sdd`), no mirror                                 |
+| Pool size           | ≈5.44 TiB raw (API `size` ≈ 5.98×10¹² bytes)                                               |
+| Datasets            | `ct-templates` (~124 MiB), `logs`, `oci-images` (empty placeholder)                        |
+| NFS exports         | `/mnt/main_data_storage`, `…/ct-templates`, `…/logs`                                       |
+| NFS hosts ACL       | `.101`–`.104` usable (write verified on `.103` 2026-09-23)                                 |
 
 Repo overlay matches live IDs: `deploy/setup/misc/cluster/default.truenas.nfs.env`.
 
@@ -245,7 +246,7 @@ Work performed to reach the state in §8. Guests **100/101 were not migrated**; 
 | Area                             | Before                                                                                                       | After (current)                                                                                    |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
 | TrueNAS data pools for PVE       | `main_data_storage` (~3.5 TiB usable, single 4 TB mirror) **+** `misc_data_storage` (~1.76 TiB, 2 TB mirror) | **Only** `main_data_storage` with **two** striped mirrors (~5.3 TiB usable on PVE)                 |
-| Misc pool disks                  | `sde` + `sdc` in `misc_data_storage`                                                                         | Same disks as **`mirror-1`** on `main_data_storage`                                                |
+| Misc pool disks                  | `sde` + `sdc` in `misc_data_storage`                                                                         | Same pair as **`mirror-1`** on `main_data_storage` (live names 2026-12-22: `sdb`+`sde`)            |
 | PVE volume NFS                   | `truenas-nfs-main` + separate misc volume store (`truenas-nfs-misc-images`, content later `images,rootdir`)  | **`truenas-nfs-main` only** for VM/LXC volumes (grown with pool)                                   |
 | PVE media NFS                    | Split: misc ISO / templates / OCI / logs IDs; then temporary `truenas-nfs-templates` + `truenas-nfs-oci`     | **`truenas-nfs-media`** (`iso,vztmpl,import`) + **`truenas-nfs-logs`**                             |
 | CT template                      | On `misc_data_storage/ct-templates`                                                                          | On `main_data_storage/ct-templates` (ZFS local replication); still visible via `truenas-nfs-media` |
