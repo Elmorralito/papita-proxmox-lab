@@ -5,7 +5,7 @@
       "args": ["run", "truenas-mcp"],
       "cwd": "/absolute/path/to/papita-proxmox-lab",
       "env": {
-        "TRUENAS_HOST": "172.16.0.236",
+        "TRUENAS_HOST": "192.0.2.10",
         "TRUENAS_PORT": "443",
         "TRUENAS_API_KEY": "REPLACE_FROM_SECRET_STORE",
         "TRUENAS_VERIFY_SSL": "false",
@@ -14,6 +14,9 @@
         "TRUENAS_LAB_HA_POOL_NAME": "main_data_storage",
         "TRUENAS_LAB_NFS_EXPORT": "/mnt/main_data_storage",
         "TRUENAS_LAB_SCRUTINY_APP_NAME": "scrutiny",
+        "TRUENAS_SSH_USER": "mcp_svcuser",
+        "TRUENAS_SSH_IDENTITY_FILE": "~/.ssh/id_ed25519_truenas_mcp",
+        "TRUENAS_SSH_HITL": "true",
         "TRUENAS_LOG_LEVEL": "INFO"
       }
     }

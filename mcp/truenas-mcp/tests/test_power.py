@@ -13,9 +13,9 @@ from truenas_mcp.client.errors import TnasApiError
 from truenas_mcp.config import TnasSettings
 from truenas_mcp.tools.power import truenas_reboot_impl, truenas_shutdown_impl
 
-SETTINGS = TnasSettings(host="172.16.0.100", api_key="test-key")
-NFS4_PVE001 = {"id": "1", "info": {"address": "172.16.0.101:780", "status": "confirmed", "minor version": 1}}
-NFS4_PVE002 = {"id": "2", "info": {"address": "172.16.0.102:781", "status": "confirmed", "minor version": 1}}
+SETTINGS = TnasSettings(host="192.0.2.10", api_key="test-key")
+NFS4_PVE001 = {"id": "1", "info": {"address": "192.0.2.11:780", "status": "confirmed", "minor version": 1}}
+NFS4_PVE002 = {"id": "2", "info": {"address": "192.0.2.12:781", "status": "confirmed", "minor version": 1}}
 
 
 def _fake_client(
@@ -74,7 +74,7 @@ async def test_shutdown_allows_expected_entry_node_client(patched) -> None:
     with p1, p2:
         payload = json.loads(
             await truenas_shutdown_impl(
-                "lab off", confirm=True, delay_s=300, expected_clients=["172.16.0.101"]
+                "lab off", confirm=True, delay_s=300, expected_clients=["192.0.2.11"]
             )
         )
     assert payload["ok"] is True
@@ -88,11 +88,11 @@ async def test_shutdown_refuses_unexpected_nfs_clients(patched) -> None:
     p1, p2 = patched(client)
     with p1, p2:
         payload = json.loads(
-            await truenas_shutdown_impl("lab off", confirm=True, expected_clients=["172.16.0.101"])
+            await truenas_shutdown_impl("lab off", confirm=True, expected_clients=["192.0.2.11"])
         )
     assert payload["ok"] is False
     assert payload["error"]["code"] == "POWER_GUARD"
-    assert "172.16.0.102" in payload["error"]["message"]
+    assert "192.0.2.12" in payload["error"]["message"]
     assert not _power_calls(client)
 
 
@@ -206,12 +206,12 @@ async def test_refuses_when_nfs4_listing_fails_or_client_unidentified(patched) -
 
 @pytest.mark.asyncio
 async def test_ipv4_mapped_client_matches_expected(patched) -> None:
-    mapped = {"id": "4", "info": {"address": "[::ffff:172.16.0.101]:780", "status": "confirmed"}}
+    mapped = {"id": "4", "info": {"address": "[::ffff:192.0.2.11]:780", "status": "confirmed"}}
     client = _fake_client(nfs4=[mapped])
     p1, p2 = patched(client)
     with p1, p2:
         payload = json.loads(
-            await truenas_shutdown_impl("lab off", plan_only=True, expected_clients=["172.16.0.101"])
+            await truenas_shutdown_impl("lab off", plan_only=True, expected_clients=["192.0.2.11"])
         )
     assert payload["data"]["would_execute"] is True
 

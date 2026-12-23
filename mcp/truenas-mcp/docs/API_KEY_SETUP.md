@@ -6,14 +6,14 @@ Create a dedicated local user and API key on TrueNAS. **Do not** use the primary
 
 - TrueNAS SCALE **25.04+** (WebSocket API at `wss://host/websocket`)
 - HTTPS enabled on TrueNAS (port **443**)
-- Workstation can reach TrueNAS on LAN (`172.16.0.236`) or Tailscale
+- Workstation can reach TrueNAS on LAN (`192.0.2.10`) or Tailscale
 
 ## 2. Create service user (recommended)
 
 1. **Credentials → Users → Add**
 2. Username: `mcp-cursor-agent` (example)
 3. Grant **minimum** privileges needed for read-only inspection (or full read for homelab simplicity)
-4. Disable shell / SMB if not required
+4. Disable SMB if not required. For supervised MCP SSH, enable SSH access, a real shell, and the matching public key; keep the private key in `TRUENAS_SSH_IDENTITY_FILE`.
 
 ### Power tools (`truenas_shutdown` / `truenas_reboot`)
 
@@ -40,7 +40,7 @@ Code default for `TRUENAS_VERIFY_SSL` is **true**. Keep `"false"` only while the
 ```json
 "truenas": {
   "env": {
-    "TRUENAS_HOST": "172.16.0.236",
+    "TRUENAS_HOST": "192.0.2.10",
     "TRUENAS_API_KEY": "paste-key-here",
     "TRUENAS_VERIFY_SSL": "false"
   }
@@ -50,7 +50,7 @@ Code default for `TRUENAS_VERIFY_SSL` is **true**. Keep `"false"` only while the
 Or export for CLI smoke tests:
 
 ```bash
-export TRUENAS_HOST=172.16.0.236
+export TRUENAS_HOST=192.0.2.10
 export TRUENAS_API_KEY='your-key'
 export TRUENAS_VERIFY_SSL=false   # omit or set true when the cert is trusted
 poetry run truenas-mcp-smoke

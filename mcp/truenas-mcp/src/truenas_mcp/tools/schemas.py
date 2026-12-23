@@ -102,6 +102,21 @@ class PowerInput(BaseModel):
         return [str(ipaddress.ip_address(ip.strip())) for ip in value]
 
 
+class SshCommandInput(BaseModel):
+    """Supervised SSH command string."""
+
+    command: str = Field(min_length=1, max_length=400, description="Single allowlisted command; no shell operators")
+
+
+class SshExecInput(SshCommandInput):
+    """Guarded SSH execution request."""
+
+    confirm: bool = Field(default=False, description="Must be true to execute")
+    reason: str = Field(default="", max_length=200, description="Why this SSH command is needed")
+    plan_digest: str = Field(default="", description="Digest from truenas_ssh_plan")
+    plan_only: bool = Field(default=False, description="Classify without executing")
+
+
 class WriteJobOptions(BaseModel):
     """Optional job wait behavior for write tools."""
 

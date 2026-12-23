@@ -32,7 +32,7 @@ See [docs/SMOKE_TESTS.md](./docs/SMOKE_TESTS.md) for the full matrix.
 
 | Variable                        | Default                                         | Description                                            |
 | ------------------------------- | ----------------------------------------------- | ------------------------------------------------------ |
-| `TRUENAS_HOST`                  | _(required)_                                    | Hostname or IP (e.g. `172.16.0.236` or Tailscale DNS)  |
+| `TRUENAS_HOST`                  | _(required)_                                    | Hostname or IP (e.g. `192.0.2.10` or Tailscale DNS)  |
 | `TRUENAS_PORT`                  | `443`                                           | HTTPS/WSS port                                         |
 | `TRUENAS_API_KEY`               | _(required)_                                    | API key from TrueNAS UI                                |
 | `TRUENAS_VERIFY_SSL`            | `true`                                          | Set `false` only for trusted-LAN self-signed certs     |
@@ -45,9 +45,13 @@ See [docs/SMOKE_TESTS.md](./docs/SMOKE_TESTS.md) for the full matrix.
 | `TRUENAS_LAB_HA_POOL_NAME`      | `main_data_storage`                             | Expected HA ZFS pool                                   |
 | `TRUENAS_LAB_NFS_EXPORT`        | `/mnt/main_data_storage`                        | NFS export path                                        |
 | `TRUENAS_LAB_SCRUTINY_APP_NAME` | `scrutiny`                                      | Scrutiny app name in `app.query`                       |
-| `TRUENAS_LAB_PVE_NODES`         | `pve-001=172.16.0.101,…,pve-004=172.16.0.104`   | `node=IP` pairs to name NFS clients                    |
+| `TRUENAS_LAB_PVE_NODES`         | `pve-001=192.0.2.11,…,pve-004=192.0.2.14`     | `node=IP` pairs to name NFS clients                    |
 | `TRUENAS_LAB_CONFIG_FILE`       | _(optional)_                                    | Path to `default.truenas.nfs.env` overlay              |
 | `TRUENAS_LOG_LEVEL`             | `INFO`                                          | stderr JSON log level                                  |
+| `TRUENAS_SSH_USER`              | _(optional)_                                    | NAS SSH username; set with `TRUENAS_SSH_IDENTITY_FILE` |
+| `TRUENAS_SSH_IDENTITY_FILE`     | _(optional)_                                    | Private key path; never logged                         |
+| `TRUENAS_SSH_HITL`              | `true`                                          | Human approval for SSH exec; `false` disables extra gate |
+| `TRUENAS_SSH_STRICT_HOST_KEY`   | `true`                                          | Require a pinned `known_hosts` entry                   |
 
 **Security:** Always use `wss://`. TrueNAS revokes API keys sent over plain HTTP.
 
@@ -90,7 +94,19 @@ All write tools require **`confirm=true`**.
 | `truenas_shutdown` | `system.shutdown` | `confirm` + `reason`; refuses on NFS clients outside `expected_clients` or a running scrub/resilver/replication/OS-update job (`force` overrides); `delay_s`; `plan_only`; on a dropped connection it reconnects to confirm the pending job (`verified`) |
 | `truenas_reboot`   | `system.reboot`   | Same as `truenas_shutdown`                                                                                                                                                                                                                               |
 
-TrueNAS is reachable only through the LAN router guest on the entry PVE node, so in a full-lab shutdown call `truenas_shutdown(delay_s≈300, expected_clients=["172.16.0.101"])` **before** `pve_shutdown_node(<entry>, allow_entry_host=true)`. A dropped connection during the call is reported as success (`connection_dropped=true`). The API key needs a role that allows `system.shutdown` ([API_KEY_SETUP.md](./docs/API_KEY_SETUP.md)).
+## Supervised SSH tools
+
+SSH is optional. Commands are allowlisted, parsed without a shell, and executed with BatchMode key auth.
+
+| Tool                 | Class       | Guards |
+| -------------------- | ----------- | ------ |
+| `truenas_ssh_status` | read        | Reports whether SSH is configured; does not connect |
+| `truenas_ssh_plan`   | read        | Classifies the command and returns `plan_digest`; does not connect |
+| `truenas_ssh_exec`   | destructive | `plan_only` or `confirm=true` + `reason` + matching one-time `plan_digest` (5 min TTL); Cursor hooks ask unless `TRUENAS_SSH_HITL=false` |
+
+Call `truenas_ssh_plan` first. Each `plan_digest` is valid for one exec and expires after 5 minutes. SSH ignores user OpenSSH config (`-F /dev/null`). Raw shell SSH to the NAS is blocked by `.cursor/hooks/truenas-ssh-guard.py`. The hook recognizes the NAS from `TRUENAS_HOST`, `TRUENAS_SSH_USER`, `TRUENAS_SSH_IDENTITY_FILE`, or a hostname containing `truenas`. If the hook process has no `TRUENAS_HOST`, it reads that value from gitignored local MCP config or `.env`.
+
+TrueNAS is reachable only through the LAN router guest on the entry PVE node, so in a full-lab shutdown call `truenas_shutdown(delay_s≈300, expected_clients=["192.0.2.11"])` **before** `pve_shutdown_node(<entry>, allow_entry_host=true)`. A dropped connection during the call is reported as success (`connection_dropped=true`). The API key needs a role that allows `system.shutdown` ([API_KEY_SETUP.md](./docs/API_KEY_SETUP.md)).
 
 ## Lab monitoring split
 

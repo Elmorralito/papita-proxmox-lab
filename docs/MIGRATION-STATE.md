@@ -1,6 +1,6 @@
 # Proxmox Ops & MCP Migration State
 
-> **Superseded (2026-12-21).** Epic [#127](https://github.com/Elmorralito/papita-terraform-proxmox-lab/issues/127) is replaced by Compose-on-PVE. Active ops checklist: [compose-pve-stabilize.md](./compose-pve-stabilize.md). Argo CD / CT-SYNC stay only until P5 decommission. No new Argo work.
+> **Superseded (2026-12-21).** Epic [#127](https://github.com/Elmorralito/papita-terraform-proxmox-lab/issues/127) is replaced by Compose-on-PVE. Active ops checklist: [compose-pve-stabilize.md](./compose-pve-stabilize.md). Live 2026-12-23 03:00 UTC: still P-1; pool recreate, USB landing datasets, snapshot tasks, and USB replication are live. Hub PR #156 merged, but TrueNAS apply was skipped, so `main_data_storage/pve` and host NFS ACLs are not live. PVE remount, CT-PG vzdump failure, off-box copies, restore drill, and G0 remain open. Argo CD / CT-SYNC stay only until P5 decommission. No new Argo work.
 
 **Archival snapshot:** `2026-12-06 ~22:50 UTC` (`17:50 ET`) — Argo / `k8s-ha` notes below are historical.
 **Tracking epic:** [#127](https://github.com/Elmorralito/papita-terraform-proxmox-lab/issues/127) — **superseded**
