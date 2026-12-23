@@ -85,6 +85,24 @@ class TnasSettings(BaseSettings):
         default="INFO",
         description="Logging level for stderr JSON logs (DEBUG, INFO, WARNING, ERROR)",
     )
+    ssh_user: str | None = Field(
+        default=None,
+        description="TrueNAS SSH username (TRUENAS_SSH_USER). Required with ssh_identity_file.",
+    )
+    ssh_identity_file: str | None = Field(
+        default=None,
+        description="Path to the SSH private key (TRUENAS_SSH_IDENTITY_FILE). Never logged.",
+    )
+    ssh_port: int = Field(default=22, ge=1, le=65535, description="TrueNAS SSH port")
+    ssh_timeout_sec: float = Field(default=30.0, ge=5.0, le=120.0, description="SSH command timeout")
+    ssh_hitl: bool = Field(
+        default=True,
+        description="Keep a human in the loop for SSH exec (TRUENAS_SSH_HITL). Set false to disable the extra gate.",
+    )
+    ssh_strict_host_key: bool = Field(
+        default=True,
+        description="Require a pinned known_hosts entry (TRUENAS_SSH_STRICT_HOST_KEY).",
+    )
 
     @field_validator("log_level")
     @classmethod
@@ -124,9 +142,32 @@ class TnasSettings(BaseSettings):
             cleaned = f"/{cleaned}"
         return cleaned
 
+    @field_validator("ssh_user", "ssh_identity_file", mode="before")
+    @classmethod
+    def empty_ssh_to_none(cls, value: object) -> object:
+        """Treat blank SSH settings as unset."""
+        if value is None:
+            return None
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("ssh_user")
+    @classmethod
+    def validate_ssh_user(cls, value: str | None) -> str | None:
+        """Allow a POSIX username without shell metacharacters."""
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned.replace("_", "").replace("-", "").isalnum() or cleaned[0].isdigit():
+            raise ValueError("TRUENAS_SSH_USER must be a simple username")
+        return cleaned
+
     @model_validator(mode="after")
     def apply_lab_config_overlay(self) -> Self:
         """Overlay lab paths from ``lab_config_file`` when set."""
+        if bool(self.ssh_user) != bool(self.ssh_identity_file):
+            raise ValueError("TRUENAS_SSH_USER and TRUENAS_SSH_IDENTITY_FILE must be set together")
         if not self.lab_config_file:
             return self
         path = Path(self.lab_config_file).expanduser()
@@ -134,6 +175,11 @@ class TnasSettings(BaseSettings):
         if export:
             return self.model_copy(update={"lab_nfs_export": export})
         return self
+
+    @property
+    def ssh_ready(self) -> bool:
+        """True when supervised SSH is configured."""
+        return bool(self.ssh_user and self.ssh_identity_file)
 
     @property
     def pve_node_by_ip(self) -> dict[str, str]:

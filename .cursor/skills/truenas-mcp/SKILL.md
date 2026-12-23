@@ -12,7 +12,7 @@ description: >-
 
 # truenas MCP
 
-Package: `mcp/truenas-mcp` · Cursor server name: **`truenas`** · 22 tools (16 read, 4 write, 2 destructive). Spec: [README](../../../mcp/truenas-mcp/README.md). Do not paste the README into context.
+Package: `mcp/truenas-mcp` · Cursor server name: **`truenas`** · 25 tools (18 read, 4 write, 3 destructive). Spec: [README](../../../mcp/truenas-mcp/README.md). Do not paste the README into context.
 
 Token design: call **1–3 tools**, summarize, never dump envelopes. Unload unused MCP servers; this skill does not load proxmox-ve/pfSense.
 
@@ -65,7 +65,7 @@ Usage:
 1. Discover tools in namespace matching `truenas` / `truenas_`. If none: reload MCP from the profile `mcp.json`, then Fallback.
 2. Creds: profile `mcp.json` `env` first; else `TRUENAS_*`. Never print `TRUENAS_API_KEY`.
 3. Auth is the API key from TrueNAS UI → **My API Keys** (shown once). Prefer a dedicated service user. See [API_KEY_SETUP.md](../../../mcp/truenas-mcp/docs/API_KEY_SETUP.md).
-4. `TRUENAS_HOST` = NAS address, no `https://`. Lab default in repo docs: `172.16.0.236`. Live host may differ — use `mcp.json`, not the README, as source of truth.
+4. `TRUENAS_HOST` = NAS address, no `https://`. Docs use `192.0.2.10`. Live host may differ — use `mcp.json`, not the README, as source of truth.
 5. `TRUENAS_VERIFY_SSL` defaults **true**. Set `false` only for trusted-LAN self-signed certs.
 6. Connect/auth fail after a SCALE upgrade → try `TRUENAS_WS_PATH=/api/v2.0/websocket` (25.04+ default is `/websocket`).
 7. HTTP 401 / WS auth error → key missing, revoked, or host unreachable. Confirm `:443` from this workstation (LAN or Tailscale). SSH to the NAS is often disabled; do not assume CLI fallback.
@@ -92,8 +92,10 @@ Usage:
 | Dismiss alert      | `truenas_dismiss_alert`                                                         |
 | Start pool scrub   | `truenas_start_scrub` (`pool`, `confirm=true`; START only)                      |
 | NAS power          | `truenas_shutdown` / `truenas_reboot` (**destructive**; `plan_only=true` first) |
+| SSH status / plan  | `truenas_ssh_status` / `truenas_ssh_plan` (`command`; no connect)               |
+| Supervised SSH     | `truenas_ssh_exec` (**destructive**; plan → confirm + reason + digest; HITL)    |
 
-Writes: **`confirm=true` required**. Optional `wait_for_job=true` on dataset/NFS updates. No interface or catalog tools. Power tools need `confirm=true` + `reason`; never auto-run them. They refuse while NFS clients outside `expected_clients` are connected or a scrub/replication/update runs (`force=true` overrides). Full-lab order: PVE peers off → `truenas_shutdown(delay_s≈300, expected_clients=["172.16.0.101"])` → entry PVE node last (the NAS is only reachable through its router guest). Drive the PVE side with `pve_shutdown_cluster` (stops at `ready_for_nas`, whose `next_steps` names this call); runbook: `docs/TIPSNTRICKS.md` → "Full-lab shutdown / startup via MCP".
+Writes: **`confirm=true` required**. Optional `wait_for_job=true` on dataset/NFS updates. No interface or catalog tools. Power tools need `confirm=true` + `reason`; never auto-run them. They refuse while NFS clients outside `expected_clients` are connected or a scrub/replication/update runs (`force=true` overrides). Full-lab order: PVE peers off → `truenas_shutdown(delay_s≈300, expected_clients=["192.0.2.11"])` → entry PVE node last (the NAS is only reachable through its router guest). Drive the PVE side with `pve_shutdown_cluster` (stops at `ready_for_nas`, whose `next_steps` names this call); runbook: `docs/TIPSNTRICKS.md` → "Full-lab shutdown / startup via MCP".
 
 Envelope: `{ok, data, warnings, meta}` — report `ok`, counts, names, pool/NFS warnings; skip raw permission dumps.
 
@@ -101,7 +103,7 @@ Lab NFS/pool mismatch shows as **warnings** on `truenas_list_nfs_shares` / summa
 
 ## Caveats (v1/v2)
 
-- **WebSocket JSON-RPC only.** No SSH, no `midclt`, no TrueNAS UI automation via this MCP.
+- **WebSocket JSON-RPC is the default path.** Supervised SSH is optional (`TRUENAS_SSH_USER` + `TRUENAS_SSH_IDENTITY_FILE`): plan first, then exec. No TrueNAS UI automation. Raw shell SSH to the NAS is blocked.
 - **Not in MCP** — use TrueNAS WebUI / [TIPSNTRICKS.md](../../../docs/TIPSNTRICKS.md) / `deploy/setup/misc/cluster/`:
   - NIC / IP / gateway / `interface.update` + commit/checkin
   - App catalog install/upgrade (Scrutiny/Tailscale apps)

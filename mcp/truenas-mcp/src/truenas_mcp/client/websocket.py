@@ -33,7 +33,7 @@ def classify_connect_error(exc: BaseException, settings: TnasSettings) -> TnasAp
         return TnasApiError(
             f"TRUENAS_HOST '{settings.host}' does not resolve: {exc}",
             code="DNS_ERROR",
-            hint="Check the Tailscale device name (MagicDNS) or use the LAN IP 172.16.0.100.",
+            hint="Check the Tailscale device name (MagicDNS) or TRUENAS_HOST.",
         )
     if isinstance(exc, ConnectionRefusedError):
         return TnasApiError(

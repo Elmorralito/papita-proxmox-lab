@@ -53,13 +53,13 @@ def test_smoke_core_failed_when_auth_fails() -> None:
 
 
 def test_check_config_valid() -> None:
-    settings = TnasSettings(host="172.16.0.236", api_key="test-key")
+    settings = TnasSettings(host="192.0.2.10", api_key="test-key")
     assert _check_config_valid(settings)["status"] == "pass"
 
 
 @pytest.mark.asyncio
 async def test_run_smoke_tests_stops_after_auth_failure() -> None:
-    settings = TnasSettings(host="172.16.0.236", api_key="test-key")
+    settings = TnasSettings(host="192.0.2.10", api_key="test-key")
     client = AsyncMock()
     client.call.side_effect = RuntimeError("auth failed")
 
@@ -127,7 +127,7 @@ def test_classify_connect_error_passes_through_api_errors() -> None:
 
 @pytest.mark.asyncio
 async def test_run_smoke_tests_basic_success() -> None:
-    settings = TnasSettings(host="172.16.0.236", api_key="test-key")
+    settings = TnasSettings(host="192.0.2.10", api_key="test-key")
 
     async def fake_call(method: str, params: list[Any] | None = None) -> Any:
         if method == "system.state":

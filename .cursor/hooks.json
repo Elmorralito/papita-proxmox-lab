@@ -5,6 +5,27 @@
       {
         "command": ".cursor/hooks/mcp-sync.sh"
       }
+    ],
+    "beforeMCPExecution": [
+      {
+        "command": "python3 .cursor/hooks/truenas-ssh-guard.py",
+        "timeout": 10,
+        "failClosed": true
+      }
+    ],
+    "preToolUse": [
+      {
+        "command": "python3 .cursor/hooks/truenas-ssh-guard.py",
+        "timeout": 10,
+        "failClosed": true
+      }
+    ],
+    "beforeShellExecution": [
+      {
+        "command": "python3 .cursor/hooks/truenas-ssh-guard.py",
+        "timeout": 10,
+        "failClosed": true
+      }
     ]
   }
 }

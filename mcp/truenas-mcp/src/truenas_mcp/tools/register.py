@@ -15,6 +15,7 @@ from truenas_mcp.tools.power import truenas_reboot_impl, truenas_shutdown_impl
 from truenas_mcp.tools.registry import TOOL_REGISTRY, ToolClass
 from truenas_mcp.tools.sharing import truenas_list_nfs_clients_impl, truenas_list_nfs_shares_impl
 from truenas_mcp.tools.smoke_test import truenas_run_smoke_tests_impl
+from truenas_mcp.tools.ssh import truenas_ssh_exec_impl, truenas_ssh_plan_impl, truenas_ssh_status_impl
 from truenas_mcp.tools.storage import (
     truenas_list_datasets_impl,
     truenas_list_disks_impl,
@@ -256,3 +257,37 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
     async def truenas_run_smoke_tests(extended: bool = False) -> str:
         """Run post-install smoke tests (config, auth, pools, NFS, apps; optional extended)."""
         return await truenas_run_smoke_tests_impl(extended=extended)
+
+    @mcp.tool(name="truenas_ssh_status")
+    @_track("truenas_ssh_status", ToolClass.READ)
+    async def truenas_ssh_status() -> str:
+        """Report whether supervised SSH is configured. Does not open a session."""
+        return await truenas_ssh_status_impl()
+
+    @mcp.tool(name="truenas_ssh_plan")
+    @_track("truenas_ssh_plan", ToolClass.READ)
+    async def truenas_ssh_plan(command: str) -> str:
+        """Classify an allowlisted SSH command and return a plan digest. Does not execute."""
+        return await truenas_ssh_plan_impl(command)
+
+    @mcp.tool(name="truenas_ssh_exec")
+    @_track("truenas_ssh_exec", ToolClass.DESTRUCTIVE)
+    async def truenas_ssh_exec(
+        command: str,
+        confirm: bool = False,
+        reason: str = "",
+        plan_digest: str = "",
+        plan_only: bool = False,
+    ) -> str:
+        """DESTRUCTIVE: run an allowlisted SSH command after plan, confirm, reason, and digest checks.
+
+        plan_only=true classifies without connecting. Cursor hooks keep a human in the loop unless
+        TRUENAS_SSH_HITL=false. Never auto-run this tool.
+        """
+        return await truenas_ssh_exec_impl(
+            command,
+            confirm=confirm,
+            reason=reason,
+            plan_digest=plan_digest,
+            plan_only=plan_only,
+        )

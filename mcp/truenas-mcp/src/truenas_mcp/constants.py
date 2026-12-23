@@ -2,11 +2,11 @@
 
 DEFAULT_WS_PATH = "/websocket"
 DEFAULT_WS_TIMEOUT_SEC = 60.0
-LAB_TRUENAS_HOST = "172.16.0.236"
+LAB_TRUENAS_HOST = "192.0.2.10"
 LAB_HA_POOL_NAME = "main_data_storage"
 LAB_NFS_EXPORT = "/mnt/main_data_storage"
 LAB_SCRUTINY_APP_NAME = "scrutiny"
-LAB_PVE_NODES = "pve-001=172.16.0.101,pve-002=172.16.0.102,pve-003=172.16.0.103,pve-004=172.16.0.104"
+LAB_PVE_NODES = "pve-001=192.0.2.11,pve-002=192.0.2.12,pve-003=192.0.2.13,pve-004=192.0.2.14"
 # NFSv4 client states that hold a lease but have no live connection.
 NFS4_STALE_STATES = frozenset({"courtesy", "expirable", "expired"})
 LAB_CLUSTER_NAME = "pvecm-oldtimers"
@@ -42,4 +42,7 @@ RUNBOOK_REFS: dict[str, str] = {
     "truenas_start_scrub": "docs/TIPSNTRICKS.md#truenas-scale--storage-pools-scrutiny-and-uptime-kuma",
     "truenas_shutdown": "docs/MCP_POWER_PLAN.md — shutdown sequence step 6 (delayed, before the entry node)",
     "truenas_reboot": "docs/MCP_POWER_PLAN.md — reboot only with PVE nodes off or NFS guests stopped",
+    "truenas_ssh_status": "mcp/truenas-mcp/docs/API_KEY_SETUP.md",
+    "truenas_ssh_plan": "mcp/truenas-mcp/README.md",
+    "truenas_ssh_exec": "mcp/truenas-mcp/README.md",
 }

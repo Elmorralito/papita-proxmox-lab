@@ -12,35 +12,35 @@ from truenas_mcp.client.jobs import wait_for_job
 from truenas_mcp.config import TnasSettings
 from truenas_mcp.tools.sharing import normalize_nfs_clients, truenas_list_nfs_clients_impl
 
-SETTINGS = TnasSettings(host="172.16.0.100", api_key="test-key")
+SETTINGS = TnasSettings(host="192.0.2.10", api_key="test-key")
 
 NFS4_PVE001 = {
     "id": "1",
     "info": {
-        "address": '"172.16.0.101:780"',
+        "address": '"192.0.2.11:780"',
         "status": "confirmed",
         "name": '"Linux NFSv4.1 pve-001"',
         "minor version": 1,
     },
 }
-NFS4_STALE = {"id": "2", "info": {"address": "172.16.0.102:781", "status": "courtesy", "minor version": 1}}
-NFS3_UNKNOWN = {"ip": "172.16.0.50", "export": "/mnt/main_data_storage"}
+NFS4_STALE = {"id": "2", "info": {"address": "192.0.2.12:781", "status": "courtesy", "minor version": 1}}
+NFS3_UNKNOWN = {"ip": "192.0.2.50", "export": "/mnt/main_data_storage"}
 
 
 def test_pve_node_by_ip_default_map() -> None:
-    assert SETTINGS.pve_node_by_ip["172.16.0.101"] == "pve-001"
+    assert SETTINGS.pve_node_by_ip["192.0.2.11"] == "pve-001"
     assert len(SETTINGS.pve_node_by_ip) == 4
 
 
 def test_normalize_nfs_clients() -> None:
     clients = normalize_nfs_clients([NFS3_UNKNOWN], [NFS4_PVE001, NFS4_STALE], SETTINGS.pve_node_by_ip)
     by_ip = {c["ip"]: c for c in clients}
-    assert by_ip["172.16.0.101"]["node"] == "pve-001"
-    assert by_ip["172.16.0.101"]["nfs_version"] == "4.1"
-    assert by_ip["172.16.0.101"]["name"] == "Linux NFSv4.1 pve-001"
-    assert by_ip["172.16.0.102"]["stale"] is True
-    assert by_ip["172.16.0.50"]["node"] is None
-    assert by_ip["172.16.0.50"]["nfs_version"] == 3
+    assert by_ip["192.0.2.11"]["node"] == "pve-001"
+    assert by_ip["192.0.2.11"]["nfs_version"] == "4.1"
+    assert by_ip["192.0.2.11"]["name"] == "Linux NFSv4.1 pve-001"
+    assert by_ip["192.0.2.12"]["stale"] is True
+    assert by_ip["192.0.2.50"]["node"] is None
+    assert by_ip["192.0.2.50"]["nfs_version"] == 3
 
 
 @pytest.mark.asyncio
@@ -65,7 +65,7 @@ async def test_list_nfs_clients_tool() -> None:
     assert data["count"] == 3
     assert data["active_count"] == 2
     assert data["nodes_connected"] == ["pve-001"]
-    assert data["unknown_ips"] == ["172.16.0.50"]
+    assert data["unknown_ips"] == ["192.0.2.50"]
     assert any("stale" in w for w in payload["warnings"])
 
 

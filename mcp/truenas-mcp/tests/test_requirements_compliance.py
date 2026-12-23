@@ -23,6 +23,8 @@ REQUIRED_READ_TOOLS: dict[str, ToolClass] = {
     "truenas_list_scrub_tasks": ToolClass.READ,
     "truenas_system_summary": ToolClass.READ,
     "truenas_run_smoke_tests": ToolClass.READ,
+    "truenas_ssh_status": ToolClass.READ,
+    "truenas_ssh_plan": ToolClass.READ,
 }
 
 REQUIRED_WRITE_TOOLS: dict[str, ToolClass] = {
@@ -36,6 +38,7 @@ REQUIRED_WRITE_TOOLS: dict[str, ToolClass] = {
 REQUIRED_DESTRUCTIVE_TOOLS: dict[str, ToolClass] = {
     "truenas_shutdown": ToolClass.DESTRUCTIVE,
     "truenas_reboot": ToolClass.DESTRUCTIVE,
+    "truenas_ssh_exec": ToolClass.DESTRUCTIVE,
 }
 
 REQUIRED_TOOLS = {**REQUIRED_READ_TOOLS, **REQUIRED_WRITE_TOOLS, **REQUIRED_DESTRUCTIVE_TOOLS}
