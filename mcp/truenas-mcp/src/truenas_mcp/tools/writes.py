@@ -89,9 +89,7 @@ async def truenas_delete_dataset_impl(
     mountpoint = _dataset_mountpoint(dataset)
     shares = normalize_list(await client.call("sharing.nfs.query"))
     exported = [
-        share.get("id")
-        for share in shares
-        if isinstance(share.get("path"), str) and share.get("path") == mountpoint
+        share.get("id") for share in shares if isinstance(share.get("path"), str) and share.get("path") == mountpoint
     ]
     if exported:
         raise ValueError("dataset is exported over NFS; disable or retarget the share first")

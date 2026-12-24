@@ -70,8 +70,6 @@ async def test_delete_dataset_calls_middleware() -> None:
 
     client.call.side_effect = fake_call
     with patch("truenas_mcp.tools.writes.get_client", return_value=client):
-        payload = json.loads(
-            await truenas_delete_dataset_impl("main_data_storage/config-restore-drill", confirm=True)
-        )
+        payload = json.loads(await truenas_delete_dataset_impl("main_data_storage/config-restore-drill", confirm=True))
     assert payload["ok"] is True
     assert payload["data"]["dataset"] == "main_data_storage/config-restore-drill"
