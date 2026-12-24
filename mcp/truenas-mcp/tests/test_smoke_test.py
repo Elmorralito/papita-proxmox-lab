@@ -150,6 +150,8 @@ async def test_run_smoke_tests_basic_success() -> None:
             return [{"id": 1}]
         if method == "smart.test.results":
             return []
+        if method == "disk.temperature_alerts":
+            return []
         if method == "alert.list_policies":
             return [{"id": 1, "policy": "IMMEDIATELY"}]
         if method == "app.query":

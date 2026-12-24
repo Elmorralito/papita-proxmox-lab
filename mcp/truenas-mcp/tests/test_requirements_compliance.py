@@ -29,6 +29,7 @@ REQUIRED_READ_TOOLS: dict[str, ToolClass] = {
 
 REQUIRED_WRITE_TOOLS: dict[str, ToolClass] = {
     "truenas_create_dataset": ToolClass.WRITE,
+    "truenas_delete_dataset": ToolClass.WRITE,
     "truenas_update_nfs_share": ToolClass.WRITE,
     "truenas_dismiss_alert": ToolClass.WRITE,
     "truenas_start_scrub": ToolClass.WRITE,

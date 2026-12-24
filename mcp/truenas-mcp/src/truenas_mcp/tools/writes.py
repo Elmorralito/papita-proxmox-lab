@@ -11,7 +11,13 @@ from truenas_mcp.client.jobs import wait_for_job as poll_middleware_job
 from truenas_mcp.context import get_client
 from truenas_mcp.tools.helpers import normalize_list, parse_model, redact_sensitive, require_confirm
 from truenas_mcp.tools.response import ok_response, write_tool_handler
-from truenas_mcp.tools.schemas import CreateDatasetInput, DismissAlertInput, StartScrubInput, UpdateNfsShareInput
+from truenas_mcp.tools.schemas import (
+    CreateDatasetInput,
+    DeleteDatasetInput,
+    DismissAlertInput,
+    StartScrubInput,
+    UpdateNfsShareInput,
+)
 
 
 @write_tool_handler("truenas_create_dataset", audit_fields=("pool", "name"))
@@ -42,6 +48,62 @@ async def truenas_create_dataset_impl(
     return ok_response(
         "truenas_create_dataset",
         {"dataset": dataset_name, "job_id": job_id, "job": redact_sensitive(job)},
+        duration_ms=duration_ms,
+    )
+
+
+def _dataset_mountpoint(dataset: dict[str, Any]) -> str:
+    """Return a dataset mountpoint string when present."""
+    mount = dataset.get("mountpoint")
+    return mount if isinstance(mount, str) else ""
+
+
+@write_tool_handler("truenas_delete_dataset", audit_fields=("dataset_id", "recursive"))
+async def truenas_delete_dataset_impl(
+    dataset_id: str,
+    *,
+    confirm: bool,
+    recursive: bool = False,
+    wait_for_job: bool = True,
+    job_timeout_sec: float = 120.0,
+) -> str:
+    """Delete a ZFS dataset (requires confirm=true). Refuses pool roots and exported datasets."""
+    started = time.perf_counter()
+    parsed = parse_model(DeleteDatasetInput, dataset_id=dataset_id, confirm=confirm, recursive=recursive)
+    require_confirm(parsed.confirm)
+    target = parsed.dataset_id.strip().strip("/")
+    if "/" not in target:
+        raise ValueError("refusing to delete a pool root; pass pool/dataset")
+    client = get_client()
+    matches = [
+        row
+        for row in normalize_list(await client.call("pool.dataset.query"))
+        if row.get("id") == target or row.get("name") == target
+    ]
+    if not matches:
+        raise ValueError(f"dataset not found: {target}")
+    dataset = matches[0]
+    children = dataset.get("children") if isinstance(dataset.get("children"), list) else []
+    if children and not parsed.recursive:
+        raise ValueError("dataset has children; pass recursive=true to delete them")
+    mountpoint = _dataset_mountpoint(dataset)
+    shares = normalize_list(await client.call("sharing.nfs.query"))
+    exported = [
+        share.get("id")
+        for share in shares
+        if isinstance(share.get("path"), str) and share.get("path") == mountpoint
+    ]
+    if exported:
+        raise ValueError("dataset is exported over NFS; disable or retarget the share first")
+    result = await client.call("pool.dataset.delete", [target, {"recursive": parsed.recursive}])
+    job_id = result if isinstance(result, int) and not isinstance(result, bool) else None
+    job: dict[str, Any] | None = None
+    if wait_for_job and job_id is not None:
+        job = await poll_middleware_job(client, job_id, timeout_sec=job_timeout_sec)
+    duration_ms = int((time.perf_counter() - started) * 1000)
+    return ok_response(
+        "truenas_delete_dataset",
+        {"dataset": target, "recursive": parsed.recursive, "job_id": job_id, "job": redact_sensitive(job)},
         duration_ms=duration_ms,
     )
 

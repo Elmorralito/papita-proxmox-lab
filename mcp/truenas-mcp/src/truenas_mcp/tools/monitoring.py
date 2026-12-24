@@ -5,9 +5,10 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from truenas_mcp.client.errors import TnasApiError
 from truenas_mcp.constants import LAB_CLUSTER_NAME
 from truenas_mcp.context import get_client, get_settings
-from truenas_mcp.tools.helpers import normalize_list, redact_sensitive
+from truenas_mcp.tools.helpers import disk_names, normalize_list, redact_sensitive, smart_related_alerts
 from truenas_mcp.tools.response import ok_response, tool_handler
 from truenas_mcp.tools.schemas import ReportingDataInput, query_options
 
@@ -39,10 +40,52 @@ async def truenas_list_smart_results_impl(limit: int = 20) -> str:
     """List SMART self-test results (complements Scrutiny app on NAS)."""
     started = time.perf_counter()
     bounded = max(1, min(limit, 100))
-    results = await get_client().call("smart.test.results")
-    items = results if isinstance(results, list) else normalize_list(results)
-    duration_ms = int((time.perf_counter() - started) * 1000)
+    client = get_client()
     warnings: list[str] = []
+    source = "smart.test.results"
+    try:
+        results = await client.call("smart.test.results")
+        items = results if isinstance(results, list) else normalize_list(results)
+    except TnasApiError as exc:
+        detail_text = f"{exc} {exc.details}".upper()
+        if "ENOMETHOD" not in detail_text and "NOT FOUND" not in detail_text:
+            raise
+        source = "scale-25.10-dhm"
+        warnings.append(
+            "smart.test.results is unavailable on this TrueNAS build; "
+            "returning disk.query plus SMART/disk alerts from Drive Health Management"
+        )
+        disks = normalize_list(await client.call("disk.query"))
+        names = disk_names(disks)
+        temperatures: Any = {}
+        if names:
+            try:
+                temperatures = await client.call("disk.temperatures", [names])
+            except Exception as temp_exc:  # noqa: BLE001
+                warnings.append(f"disk.temperatures unavailable: {temp_exc}")
+        alerts = smart_related_alerts(normalize_list(await client.call("alert.list")))
+        items = []
+        for disk in disks:
+            name = disk_names([disk])
+            temp = None
+            if name and isinstance(temperatures, dict):
+                temp = temperatures.get(name[0])
+            items.append({"disk": disk, "temperature": temp})
+        duration_ms = int((time.perf_counter() - started) * 1000)
+        if alerts:
+            warnings.append(f"{len(alerts)} SMART or disk alert(s) active")
+        return ok_response(
+            "truenas_list_smart_results",
+            {
+                "count": len(items),
+                "source": source,
+                "results": redact_sensitive(items[:bounded]),
+                "alerts": redact_sensitive(alerts[:bounded]),
+            },
+            duration_ms=duration_ms,
+            warnings=warnings,
+        )
+    duration_ms = int((time.perf_counter() - started) * 1000)
     for item in items[:bounded]:
         if not isinstance(item, dict):
             continue
@@ -52,7 +95,7 @@ async def truenas_list_smart_results_impl(limit: int = 20) -> str:
                 break
     return ok_response(
         "truenas_list_smart_results",
-        {"count": len(items), "results": redact_sensitive(items[:bounded])},
+        {"count": len(items), "source": source, "results": redact_sensitive(items[:bounded])},
         duration_ms=duration_ms,
         warnings=warnings,
     )

@@ -42,7 +42,7 @@ Exit code **0** when `core_passed` is true (warnings on lab-specific checks are 
 | `alerts_no_critical`   | **yes**  | Warn on WARNING/CRITICAL           |
 | `nfs_shares_listable`  | no       | `sharing.nfs.query`                |
 | `lab_nfs_export`       | **yes**  | Export path contains lab NFS mount |
-| `smart_results_query`  | no       | `smart.test.results` (v1.1)        |
+| `smart_results_query`  | no       | `smart.test.results`, else `disk.query` + `alert.list` on SCALE 25.10 |
 | `alert_policies_query` | no       | `alert.list_policies` (v1.1)       |
 | `apps_query`           | no       | `app.query`                        |
 | `scrutiny_app_running` | **yes**  | Scrutiny app `RUNNING` on NAS      |
@@ -55,7 +55,7 @@ Exit code **0** when `core_passed` is true (warnings on lab-specific checks are 
 
 | Check                     | Optional | Notes                                                           |
 | ------------------------- | -------- | --------------------------------------------------------------- |
-| `disk_temperature_alerts` | **yes**  | May need extra API perms on some builds                         |
+| `disk_temperature_alerts` | **yes**  | Queries `disk.query` then `disk.temperature_alerts([names])`     |
 | `reporting_graph`         | **yes**  | `reporting.get_data` cpu graph                                  |
 | `*_tool`                  | no       | MCP tool wrapper smoke (8 tools, incl. `list_nfs_clients_tool`) |
 

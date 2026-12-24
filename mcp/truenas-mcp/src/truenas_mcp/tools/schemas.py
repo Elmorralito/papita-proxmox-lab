@@ -60,6 +60,13 @@ class CreateDatasetInput(ConfirmInput):
     dataset_type: str = Field(default="FILESYSTEM", description="ZFS dataset type")
 
 
+class DeleteDatasetInput(ConfirmInput):
+    """Delete a ZFS dataset. Pool roots are refused."""
+
+    dataset_id: str = Field(description="Full dataset id, for example main_data_storage/scratch")
+    recursive: bool = Field(default=False, description="Delete child datasets when true")
+
+
 class UpdateNfsShareInput(ConfirmInput):
     """Update an existing NFS share by id."""
 

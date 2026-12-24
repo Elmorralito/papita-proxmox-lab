@@ -37,6 +37,7 @@ RUNBOOK_REFS: dict[str, str] = {
     "truenas_get_reporting_data": "docs/TIPSNTRICKS.md#truenas-scale-monitoring--quick-reference",
     "truenas_list_apps": "docs/TIPSNTRICKS.md#scrutiny--truenas-app-install-checklist",
     "truenas_create_dataset": "deploy/setup/misc/cluster/default.truenas.nfs.env",
+    "truenas_delete_dataset": "deploy/setup/misc/cluster/default.truenas.nfs.env",
     "truenas_update_nfs_share": "docs/TIPSNTRICKS.md#quorum-qdevice-truenas-nfs-and-ha-path-b",
     "truenas_dismiss_alert": "docs/TIPSNTRICKS.md",
     "truenas_start_scrub": "docs/TIPSNTRICKS.md#truenas-scale--storage-pools-scrutiny-and-uptime-kuma",

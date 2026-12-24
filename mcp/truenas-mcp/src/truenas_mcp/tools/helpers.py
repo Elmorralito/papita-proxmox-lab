@@ -103,3 +103,31 @@ def critical_alerts(alerts: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if level in {"WARNING", "CRITICAL", "ALERT"}:
             critical.append(alert)
     return critical
+
+
+def disk_names(disks: list[dict[str, Any]]) -> list[str]:
+    """Return TrueNAS disk names such as sda or nvme0n1."""
+    names: list[str] = []
+    seen: set[str] = set()
+    for disk in disks:
+        raw = disk.get("name") or disk.get("devname") or disk.get("identifier")
+        if not isinstance(raw, str):
+            continue
+        name = raw.strip()
+        if name.startswith("/dev/"):
+            name = name[5:]
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        names.append(name)
+    return names
+
+
+def smart_related_alerts(alerts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep SMART and disk-health alerts used as the SCALE 25.10 SMART fallback."""
+    matched: list[dict[str, Any]] = []
+    for alert in alerts:
+        blob = " ".join(str(alert.get(key, "")) for key in ("klass", "source", "text", "formatted")).upper()
+        if "SMART" in blob or "DISK" in blob:
+            matched.append(alert)
+    return matched
