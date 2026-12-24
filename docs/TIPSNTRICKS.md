@@ -1729,6 +1729,12 @@ Grafana install on the Pi: `deploy/setup/misc/monitoring/papita-qdevice-grafana.
 
 ---
 
+## CT-PG restore
+
+CT 230 recovery from the nightly base backup and archived WAL is in [ct-pg-restore.md](./ct-pg-restore.md). There is no streaming replica.
+
+---
+
 ## OpenWrt gateway (openwrt-mcp)
 
 - Agents manage the OpenWrt firewall only through `mcp/openwrt-mcp` (plan → human approval → apply → confirm). No shell/UCI passthrough.

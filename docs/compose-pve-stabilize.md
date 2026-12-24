@@ -55,15 +55,15 @@ Storage roles: `usb_snapshots` is non-critical snapshot and media storage. The i
 
 - [x] LAN replication target identified — `pve-002` local disk. 2026-12-23: `papita-pg-offbox.sh` is installed and copied the CT 230 base backup to `/var/lib/vz/pg-offbox`.
 - [ ] TrueNAS Cloud Backup to S3 in the selected Region (IAM additions are hub Phase 5) — 2026-12-23: Terraform on `feat/cloud-backup-s3` declares a private S3 backup bucket and the `papita-lab-backup-writer` IAM user in `stacks/app-object-storage`, plus a gated TrueNAS Cloud Backup of `main_data_storage/logs/dump/pg-basebackup`. The S3 bucket and IAM user are live, and a later `terraform plan` of `stacks/app-object-storage` showed no changes. The bucket is empty. The backup-writer access key and restic password are SecureString parameters under `/papita/lab/cloud-backup/` in SSM. `papita-tf-state` can read that path. The runner-local copy and the earlier writer key were removed. PR 170 merged, but its Terraformer apply failed. TrueNAS state now has the Cloud Sync credentials `papita-lab-backup-writer` and still has no Cloud Backup task. The S3 backup prefix is still empty.
-- [x] Postgres WAL / base backups on CT-PG — Installed 2026-12-23 on all four PVE nodes: `tmpdir: /var/tmp/vzdump` and a 01:15 UTC `pg_basebackup`. The first base backup wrote a 116 MiB `pg-230-20261223T173649Z.tar.zst`. `archive_mode=off`, so continuous WAL archiving is not enabled. The next scheduled vzdump has not run yet.
+- [x] Postgres WAL / base backups on CT-PG — Installed 2026-12-23 on the PVE nodes: `tmpdir: /var/tmp/vzdump` and a 01:15 UTC `pg_basebackup`. 2026-12-24: `archive_mode=on` on CT 230. WAL copies to `dump/pg-wal` and to `/var/lib/vz/pg-offbox/wal` on `pve-002`. Runbook: [ct-pg-restore.md](./ct-pg-restore.md).
 - [x] Kubernetes CSI volumes — 2026-12-23 decision: leave `main_data_storage/k8s-csi` out of sync. The Kubernetes cluster is being decommissioned, so the missing PVC directories are not restored. The pve-002 off-box copy `/var/lib/vz/nas-offbox-20261222/main_data_storage/k8s-csi` still has the hatchet and public-gateway PVC directories.
-- [ ] Streaming replica plan for CT-PG before prod cutover
+- [x] Streaming replica plan for CT-PG before prod cutover — 2026-12-23 owner decision: no streaming replica. P4 uses the base backup plus WAL archive and [ct-pg-restore.md](./ct-pg-restore.md). A missing replica is accepted risk.
 
 ### 4. Seven-day baseline
 
 - [x] Start latency / error / resource capture (edge + CT-PG + runner) — Seven-day capture started 2026-12-23 18:10 UTC. Prometheus retains 15 days and scrapes all four PVE nodes, including their NFS storage mounts.
 - [ ] Nightly sleep stays suspended until gate G0: core pair + QDevice still holds quorum — 2026-12-23: quorate, 7 votes, quorum 4. QDevice has 3 votes, so any two nodes plus QDevice still hold quorum.
-- [x] Restore drill scheduled before app cutover — 2026-12-23: the CT 230 base backup passed `pg_verifybackup`, and a scratch Postgres 18 started from that archive and listed `hatchet`, `piggies`, and `postgres`.
+- [x] Restore drill scheduled before app cutover — 2026-12-24: base backup `pg-230-20261224T000522Z` passed `pg_verifybackup`. Scratch recovery replayed archived WAL and listed `hatchet`, `piggies`, and `postgres`.
 
 ### 5. Secrets inventory (read-only until copy)
 
