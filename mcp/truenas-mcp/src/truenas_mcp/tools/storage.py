@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import time
+from typing import Any
 
 from truenas_mcp.context import get_client
 from truenas_mcp.tools.helpers import (
     dataset_capacity_warnings,
+    disk_names,
     normalize_list,
     pool_health_warnings,
     redact_sensitive,
@@ -67,9 +69,22 @@ async def truenas_list_disks_impl() -> str:
     started = time.perf_counter()
     client = get_client()
     disks = normalize_list(await client.call("disk.query"))
-    temp_alerts = await client.call("disk.temperature_alerts")
-    duration_ms = int((time.perf_counter() - started) * 1000)
+    names = disk_names(disks)
+    temp_alerts: Any = []
+    temperatures: Any = {}
     warnings: list[str] = []
+    if names:
+        try:
+            temp_alerts = await client.call("disk.temperature_alerts", [names])
+        except Exception as exc:  # noqa: BLE001 — keep disk inventory if thermal alerts fail
+            warnings.append(f"disk.temperature_alerts unavailable: {exc}")
+            temp_alerts = []
+        try:
+            temperatures = await client.call("disk.temperatures", [names])
+        except Exception as exc:  # noqa: BLE001 — temperatures are optional on older builds
+            warnings.append(f"disk.temperatures unavailable: {exc}")
+            temperatures = {}
+    duration_ms = int((time.perf_counter() - started) * 1000)
     if isinstance(temp_alerts, list) and temp_alerts:
         warnings.append(f"{len(temp_alerts)} disk(s) over temperature threshold")
     return ok_response(
@@ -78,6 +93,7 @@ async def truenas_list_disks_impl() -> str:
             "count": len(disks),
             "disks": redact_sensitive(disks),
             "temperature_alerts": redact_sensitive(temp_alerts),
+            "temperatures": redact_sensitive(temperatures),
         },
         duration_ms=duration_ms,
         warnings=warnings,

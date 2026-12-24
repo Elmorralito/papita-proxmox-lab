@@ -30,6 +30,7 @@ from truenas_mcp.tools.system import (
 )
 from truenas_mcp.tools.writes import (
     truenas_create_dataset_impl,
+    truenas_delete_dataset_impl,
     truenas_dismiss_alert_impl,
     truenas_start_scrub_impl,
     truenas_update_nfs_share_impl,
@@ -171,6 +172,24 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             name,
             confirm=confirm,
             dataset_type=dataset_type,
+            wait_for_job=wait_for_job,
+            job_timeout_sec=job_timeout_sec,
+        )
+
+    @mcp.tool(name="truenas_delete_dataset")
+    @_track("truenas_delete_dataset", ToolClass.WRITE)
+    async def truenas_delete_dataset(
+        dataset_id: str,
+        confirm: bool,
+        recursive: bool = False,
+        wait_for_job: bool = True,
+        job_timeout_sec: float = 120.0,
+    ) -> str:
+        """Delete a ZFS dataset (requires confirm=true). Refuses pool roots and NFS-exported datasets."""
+        return await truenas_delete_dataset_impl(
+            dataset_id,
+            confirm=confirm,
+            recursive=recursive,
             wait_for_job=wait_for_job,
             job_timeout_sec=job_timeout_sec,
         )

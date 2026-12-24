@@ -129,8 +129,8 @@ Workstation (Cursor / deploy scripts)
 | ID     | Requirement             | Priority | API method                | Status  | Evidence                     |
 | ------ | ----------------------- | -------- | ------------------------- | ------- | ---------------------------- |
 | FR-020 | List disks              | Must     | `disk.query`              | **Met** | `truenas_list_disks`         |
-| FR-021 | Disk temperature alerts | Should   | `disk.temperature_alerts` | **Met** | `truenas_list_disks`         |
-| FR-022 | SMART test results      | Should   | `smart.test.results`      | **Met** | `truenas_list_smart_results` |
+| FR-021 | Disk temperature alerts | Should   | `disk.temperature_alerts` (SCALE 25.10 requires disk names) | **Met** | `truenas_list_disks`         |
+| FR-022 | SMART test results      | Should   | `smart.test.results`, else DHM `disk.query` + `alert.list` on SCALE 25.10 | **Met** | `truenas_list_smart_results` |
 | FR-023 | Aggregated disk temps   | Could    | `disk.temperature_agg`    | **N/A** | v1.1                         |
 
 ### 4.4 NFS & Proxmox HA (lab-specific)
@@ -227,7 +227,7 @@ Documented in `BASH_ONLY_WORKFLOWS` (`constants.py`).
 | `truenas_list_pools`          | read  | `pool.query`                                | TIPSNTRICKS § pools              |
 | `truenas_list_datasets`       | read  | `pool.dataset.query`                        | `default.truenas.nfs.env`        |
 | `truenas_list_disks`          | read  | `disk.query`, `disk.temperature_alerts`     | TIPSNTRICKS § Scrutiny           |
-| `truenas_list_smart_results`  | read  | `smart.test.results`                        | TIPSNTRICKS § Scrutiny           |
+| `truenas_list_smart_results`  | read  | `smart.test.results`, else DHM fallback     | TIPSNTRICKS § Scrutiny           |
 | `truenas_get_reporting_data`  | read  | `reporting.get_data`                        | TIPSNTRICKS § monitoring         |
 | `truenas_list_apps`           | read  | `app.query`                                 | TIPSNTRICKS § Scrutiny           |
 | `truenas_list_jobs`           | read  | `core.get_jobs`                             | TIPSNTRICKS                      |
@@ -242,6 +242,7 @@ Documented in `BASH_ONLY_WORKFLOWS` (`constants.py`).
 | Tool                       | Class | TrueNAS method(s)     | Notes          |
 | -------------------------- | ----- | --------------------- | -------------- |
 | `truenas_create_dataset`   | write | `pool.dataset.create` | `confirm=true` |
+| `truenas_delete_dataset`   | write | `pool.dataset.delete` | `confirm=true`; refuses pool roots and NFS-exported datasets |
 | `truenas_update_nfs_share` | write | `sharing.nfs.update`  | `confirm=true` |
 | `truenas_dismiss_alert`    | write | `alert.dismiss`       | `confirm=true` |
 | `truenas_start_scrub`      | write | `pool.scrub.scrub`    | `confirm=true`; `START` only; ONLINE pool; refuse if a scan is already running |

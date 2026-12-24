@@ -10,7 +10,13 @@ from truenas_mcp.client.errors import TnasApiError
 from truenas_mcp.client.websocket import classify_connect_error
 from truenas_mcp.config import TnasSettings
 from truenas_mcp.context import get_client, get_settings
-from truenas_mcp.tools.helpers import critical_alerts, normalize_list, pool_health_warnings
+from truenas_mcp.tools.helpers import (
+    critical_alerts,
+    disk_names,
+    normalize_list,
+    pool_health_warnings,
+    smart_related_alerts,
+)
 from truenas_mcp.tools.monitoring import _scrutiny_warnings
 from truenas_mcp.tools.sharing import nfs_lab_warnings
 from truenas_mcp.tools.storage import truenas_list_pools_impl, truenas_list_scrub_tasks_impl
@@ -234,7 +240,23 @@ async def _check_v11_reads(client: Any, settings: TnasSettings) -> list[dict[str
         count = len(smart) if isinstance(smart, list) else 0
         results.append({"name": "smart_results_query", "status": "pass", "data": {"count": count}})
     except Exception as exc:
-        results.append(_failure("smart_results_query", exc))
+        try:
+            disks = normalize_list(await client.call("disk.query"))
+            alerts = smart_related_alerts(normalize_list(await client.call("alert.list")))
+            results.append(
+                {
+                    "name": "smart_results_query",
+                    "status": "pass",
+                    "data": {
+                        "count": len(disks),
+                        "fallback": "disk.query+alert.list",
+                        "reason": str(exc),
+                        "alert_count": len(alerts),
+                    },
+                }
+            )
+        except Exception:
+            results.append(_failure("smart_results_query", exc))
 
     try:
         policies = await client.call("alert.list_policies")
@@ -305,7 +327,11 @@ async def _check_extended_api(client: Any) -> list[dict[str, Any]]:
 
 async def _check_disk_temperature(client: Any) -> dict[str, Any]:
     try:
-        alerts = await client.call("disk.temperature_alerts")
+        disks = normalize_list(await client.call("disk.query"))
+        names = disk_names(disks)
+        if not names:
+            return {"name": "disk_temperature_alerts", "status": "pass", "data": {"count": 0}}
+        alerts = await client.call("disk.temperature_alerts", [names])
         count = len(alerts) if isinstance(alerts, list) else 0
         if count:
             return {

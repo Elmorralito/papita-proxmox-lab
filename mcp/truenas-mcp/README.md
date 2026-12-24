@@ -65,8 +65,8 @@ See [docs/SMOKE_TESTS.md](./docs/SMOKE_TESTS.md) for the full matrix.
 | `truenas_list_alert_policies` | `alert.list_policies`                           | Alert notification policies                      |
 | `truenas_list_pools`          | `pool.query`                                    | ZFS pool health                                  |
 | `truenas_list_datasets`       | `pool.dataset.query`                            | Dataset space / mount points                     |
-| `truenas_list_disks`          | `disk.query`, `disk.temperature_alerts`         | Disk inventory + thermal alerts                  |
-| `truenas_list_smart_results`  | `smart.test.results`                            | SMART tests (complements Scrutiny)               |
+| `truenas_list_disks`          | `disk.query`, `disk.temperature_alerts`, `disk.temperatures` | Disk inventory + thermal alerts             |
+| `truenas_list_smart_results`  | `smart.test.results`, or DHM fallback on SCALE 25.10 | SMART tests / DHM fallback                    |
 | `truenas_get_reporting_data`  | `reporting.get_data`                            | CPU/memory/disk graphs                           |
 | `truenas_list_apps`           | `app.query`                                     | Scrutiny + Tailscale inventory                   |
 | `truenas_list_jobs`           | `core.get_jobs`                                 | Scrubs, replication, updates                     |
@@ -83,6 +83,7 @@ All write tools require **`confirm=true`**.
 | Tool                       | TrueNAS method        | Purpose                  |
 | -------------------------- | --------------------- | ------------------------ |
 | `truenas_create_dataset`   | `pool.dataset.create` | Create ZFS dataset       |
+| `truenas_delete_dataset`   | `pool.dataset.delete` | Delete ZFS dataset (`confirm=true`; refuses pool roots and NFS-exported datasets) |
 | `truenas_update_nfs_share` | `sharing.nfs.update`  | Enable/disable NFS share |
 | `truenas_dismiss_alert`    | `alert.dismiss`       | Dismiss active alert     |
 | `truenas_start_scrub`      | `pool.scrub.scrub`    | Start a pool scrub (`START` only; does not wait) |

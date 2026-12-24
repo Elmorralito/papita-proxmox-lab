@@ -4,7 +4,9 @@ from truenas_mcp.tools.helpers import (
     critical_alerts,
     dataset_capacity_warnings,
     dataset_used_ratio,
+    disk_names,
     pool_health_warnings,
+    smart_related_alerts,
 )
 
 
@@ -38,3 +40,26 @@ def test_critical_alerts_filters_levels() -> None:
     result = critical_alerts(alerts)
     assert len(result) == 1
     assert result[0]["level"] == "CRITICAL"
+
+
+def test_disk_names_prefers_name_and_strips_dev() -> None:
+    names = disk_names(
+        [
+            {"name": "sda"},
+            {"devname": "/dev/sdb"},
+            {"identifier": "sdc"},
+            {"name": "sda"},
+            {"name": ""},
+        ]
+    )
+    assert names == ["sda", "sdb", "sdc"]
+
+
+def test_smart_related_alerts_keeps_disk_and_smart() -> None:
+    alerts = [
+        {"klass": "ReplicationSuccess", "formatted": "Replication succeeded"},
+        {"klass": "SMARTStat", "formatted": "SMART uncorrectable"},
+        {"source": "Disk", "text": "Disk temperature high"},
+    ]
+    result = smart_related_alerts(alerts)
+    assert len(result) == 2
