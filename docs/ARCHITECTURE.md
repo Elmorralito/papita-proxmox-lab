@@ -60,6 +60,7 @@ Node LAN IPs (corosync `ring0_addr`):
 | `pve-002` | `172.16.0.102`   |
 | `pve-003` | `172.16.0.103`   |
 | `pve-004` | `172.16.0.104`   |
+| `pve-005` | `172.16.0.105`   |
 
 TrueNAS NFS server: **`172.16.0.236`** (`default.truenas.nfs.env`). Lab LAN gateway for clients is **`172.16.0.1`** (OpenWrt) — see Tailscale / OpenWrt notes in TIPSNTRICKS.
 
@@ -78,9 +79,23 @@ Tailscale: **OpenWrt** joins the tailnet as the **subnet router** advertising `1
 | Property          | Value                                                                        |
 | ----------------- | ---------------------------------------------------------------------------- |
 | Cluster name      | `pvecm-oldtimers`                                                            |
-| Members           | 4 (`pve-001`, `pve-002`, `pve-003`, `pve-004`; `52 vCPU / ~124 GiB` raw RAM) |
+| Members           | 5 (`pve-001`–`pve-005`; `pve-005` hosts GTX 1050 CUDA + CT 234 `kev-005`)    |
+| Quorum / votes    | 5 node votes + 4 QDevice votes (`172.16.0.99:5403`) = 9 total, **quorum 5**  |
 | Quorum transport  | Corosync over LAN (`vmbr0` / `ring0`)                                        |
 | Main / entry node | `pve-001` (`172.16.0.101`) — common target for `deploy/proxmox.sh`           |
+
+#### `pve-005` (`172.16.0.105`) GPU & `Kev-0.8B` node
+
+- **Hardware / OS:** i7-7700HQ (8 threads), 31 GiB RAM, NVIDIA GeForce GTX 1050 Mobile (`10de:1c8d`, 4096 MiB VRAM), Proxmox VE 9.3.1.
+- **Kernel / Driver:** Pinned to **`6.14.11-9-pve`** (`proxmox-boot-tool kernel pin 6.14.11-9-pve`) because Debian Trixie's `nvidia-current/550.163.01` does not build against kernel `7.0.2-6-pve`. `nvidia-persistenced.service` and `nvidia-gpu-perf.service` (`nvidia-smi -pm 1`) are enabled.
+- **Guest:** CT **`234`** (`kev-005`, `172.16.20.14/16`, unprivileged Debian 13, 4 vCPU, 8 GiB RAM, 32 GiB `local-lvm`, `onboot: 1`) with `/dev/nvidia*` + `/dev/nvidia-caps` passthrough and matching `550.163.01-2` userland libs (CUDA `12.4`). Runs `kev.service` (`jaredpalmer/kev@2074cc44256200bb37540103fa4572901faa10f3`, `jaredpalmer/kev-0.8b@bf75a6a8848ea6960ff2ed108d9ed44c2941174f`, `--device cuda`, `float16`, `:8009`, warm avg `153.7 ms`).
+- **HA placement:** Reserve `pve-005` for `Kev-0.8B` + light utility guests; keep heavy HA failover rules pinned to core nodes.
+
+#### 3-to-5 node demand / maintenance scaling policy
+
+- **Quorum math:** With all 5 nodes + QDevice (`4` votes) online, total votes = `9` (odd), quorum = `5`. With 3 core nodes + QDevice online, total votes = `7` (odd), quorum = `4` — tolerating 3 offline/failed votes cleanly. If a new node joins after QDevice was set up, sync `/etc/corosync/qdevice/net/nssdb` from `pve-001` and enable `corosync-qdevice.service`.
+- **Power-on order:** Ensure TrueNAS (`172.16.0.236`) NFS exports are reachable **before** starting HA guests on woken nodes (booting PVE ahead of NFS can push HA resources to `error`, requiring `ha-manager set <sid> --state disabled` → `started`).
+- **Shutdown policy:** Keep HA `shutdown_policy=freeze`; drain or stop non-HA guests (`pve-005` hosts CT `234` on `local-lvm`) before powering off a node via WoL/maintenance scripts (`deploy/setup/misc/cluster/default.wol.macs`).
 
 Orchestration entrypoints:
 

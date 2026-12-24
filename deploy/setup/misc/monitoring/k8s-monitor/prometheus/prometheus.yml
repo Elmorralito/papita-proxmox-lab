@@ -185,6 +185,7 @@ scrape_configs:
           - 172.16.0.101:9100
           - 172.16.0.103:9100
           - 172.16.0.104:9100
+          - 172.16.0.105:9100
         labels:
           cluster: pvecm-oldtimers
           role: pve-node
