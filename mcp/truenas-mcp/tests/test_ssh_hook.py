@@ -43,6 +43,11 @@ def test_hook_allows_unrelated_remote_shell() -> None:
     assert _decide({"command": "ssh root@pve-001 hostname"}) == "allow"
 
 
+def test_hook_allows_pve_ssh_to_truenas_nfs_mount() -> None:
+    command = "ssh root@pve-002 ls /mnt/pve/truenas-nfs-main/k8s-csi"
+    assert _decide({"command": command}) == "allow"
+
+
 def test_hook_denies_nested_nas_remote_shell() -> None:
     assert _decide({"command": "bash -c 'ssh mcp_svcuser@truenas-ha id'"}) == "deny"
 

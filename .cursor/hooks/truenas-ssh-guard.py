@@ -28,6 +28,7 @@ SSH_STATUS = "truenas_ssh_status"
 HITL_FALSE = {"0", "false", "no", "off"}
 SHELL_REMOTE_BINS = frozenset({"ssh", "scp", "sftp"})
 NAS_HINTS = ("truenas", "truenas-ha")
+PVE_NFS_MARK = "truenas-nfs-"
 
 
 def _emit(permission: str, user_message: str = "", agent_message: str = "") -> None:
@@ -250,12 +251,36 @@ def _configured_host() -> str:
     return ""
 
 
+def _remote_host(token: str) -> str:
+    """Return a host from an ssh/scp token, ignoring local filesystem paths."""
+    value = token.strip().lower()
+    if not value or value.startswith(("/", "./")):
+        return ""
+    if "@" in value:
+        value = value.rsplit("@", 1)[-1]
+    if value.startswith("["):
+        return value
+    if ":" in value:
+        host, _, rest = value.partition(":")
+        if rest.startswith(("/", "~")) or rest == "":
+            value = host
+    if "/" in value:
+        return ""
+    return value
+
+
+def _host_looks_like_nas(host: str, configured: str) -> bool:
+    if not host or PVE_NFS_MARK in host:
+        return False
+    if configured and host == configured:
+        return True
+    return any(hint in host for hint in NAS_HINTS)
+
+
 def _targets_nas(command: str, tokens: list[str]) -> bool:
     lowered = command.lower()
     ssh_user = os.environ.get("TRUENAS_SSH_USER", "").strip().lower()
     if ssh_user and re.search(rf"(^|[\s@]){re.escape(ssh_user)}@", lowered):
-        return True
-    if any(hint in lowered for hint in NAS_HINTS):
         return True
     host = _configured_host().lower()
     if host and host in lowered:
@@ -263,7 +288,7 @@ def _targets_nas(command: str, tokens: list[str]) -> bool:
     identity = os.environ.get("TRUENAS_SSH_IDENTITY_FILE", "").strip()
     if identity and identity in command:
         return True
-    return any("truenas" in token.lower() for token in tokens)
+    return any(_host_looks_like_nas(_remote_host(token), host) for token in tokens)
 
 
 def _shell_command(data: dict[str, Any]) -> str:
