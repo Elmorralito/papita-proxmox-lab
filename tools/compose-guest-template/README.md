@@ -20,3 +20,9 @@ Pins default to the Debian 13 packages proven on the 2026-12-26 spike guest.
 Override with `DOCKER_IO_VERSION`, `DOCKER_COMPOSE_VERSION`, and
 `PYTHON3_YAML_VERSION`. Point `RECONCILE_SRC` at
 `papita-compose-reconcile.sh` from the framework repo.
+
+The build CT rootfs defaults to `local-lvm:8` because `local` cannot hold
+container directories. Override with `ROOTFS`. The recipe writes the same
+pretty-printed `/etc/docker/daemon.json` as the Ansible baseline. If the node
+vzdump tmpdir (`VZDUMP_TMPDIR`, default `/var/tmp/vzdump`) is not searchable,
+the script grants `a+rx` for the dump and restores the original mode.
