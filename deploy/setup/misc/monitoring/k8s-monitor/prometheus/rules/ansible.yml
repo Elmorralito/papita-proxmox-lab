@@ -1,0 +1,52 @@
+groups:
+  - name: papita.ansible.alerts
+    rules:
+      - alert: AnsibleBaselineDrift
+        expr: papita_ansible_drift_detected == 1
+        for: 15m
+        labels:
+          severity: warning
+          cluster: pvecm-oldtimers
+        annotations:
+          summary: "Ansible baseline drift detected (tag {{ $labels.tag }})"
+          description: "Scheduled drift check detected safe_heal drift against {{ $labels.tag }}."
+
+      - alert: AnsibleDockerRuntimeDrift
+        expr: papita_ansible_docker_drift_detected == 1
+        for: 5m
+        labels:
+          severity: critical
+          cluster: pvecm-oldtimers
+        annotations:
+          summary: "Ansible docker_runtime drift detected (tag {{ $labels.tag }})"
+          description: "Docker runtime or daemon.json drifted against {{ $labels.tag }}. Manual approval required; never auto-healed."
+
+      - alert: AnsibleTagSkew
+        expr: papita_ansible_tag_skew == 1
+        for: 30m
+        labels:
+          severity: warning
+          cluster: pvecm-oldtimers
+        annotations:
+          summary: "Ansible baseline tag skew on {{ $labels.guest }}"
+          description: "Guest baseline tag {{ $labels.actual_tag }} does not match expected {{ $labels.expected_tag }}."
+
+      - alert: AnsibleDriftCheckStale
+        expr: (time() - papita_ansible_last_check_timestamp_seconds) > 28800
+        for: 15m
+        labels:
+          severity: warning
+          cluster: pvecm-oldtimers
+        annotations:
+          summary: "Ansible drift check stale (> 8h)"
+          description: "No completed Ansible drift check has written metrics in over 8 hours (2 missed 4h cycles)."
+
+      - alert: AnsibleCircuitBreakerOpen
+        expr: papita_ansible_circuit_breaker_open == 1
+        for: 1m
+        labels:
+          severity: critical
+          cluster: pvecm-oldtimers
+        annotations:
+          summary: "Ansible auto-heal circuit breaker OPEN (tag {{ $labels.tag }})"
+          description: "Automated safe_heal remediation paused after repeated failures. Investigate before re-enabling."
