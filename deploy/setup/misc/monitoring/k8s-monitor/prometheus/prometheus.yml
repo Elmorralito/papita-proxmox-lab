@@ -198,3 +198,38 @@ scrape_configs:
         labels:
           cluster: pvecm-oldtimers
           role: qdevice
+
+  # Compose-on-PVE guests (edge-a/b, CT-HATCHET, CT-SMM, PIGGIES_PROD). node-exporter :9100,
+  # reachable from CT-MON only through the edge/app/hatchet security groups.
+  - job_name: compose-guests
+    static_configs:
+      - targets:
+          - 172.16.20.60:9100
+          - 172.16.20.61:9100
+          - 172.16.20.62:9100
+          - 172.16.20.63:9100
+          - 172.16.20.64:9100
+        labels:
+          cluster: pvecm-oldtimers
+          role: compose-guest
+    relabel_configs:
+      - source_labels: [__address__]
+        regex: "172\\.16\\.20\\.60:9100"
+        target_label: guest
+        replacement: edge-a
+      - source_labels: [__address__]
+        regex: "172\\.16\\.20\\.61:9100"
+        target_label: guest
+        replacement: edge-b
+      - source_labels: [__address__]
+        regex: "172\\.16\\.20\\.62:9100"
+        target_label: guest
+        replacement: hatchet
+      - source_labels: [__address__]
+        regex: "172\\.16\\.20\\.63:9100"
+        target_label: guest
+        replacement: smm
+      - source_labels: [__address__]
+        regex: "172\\.16\\.20\\.64:9100"
+        target_label: guest
+        replacement: piggies-prod
