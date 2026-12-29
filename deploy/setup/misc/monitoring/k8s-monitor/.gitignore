@@ -1,4 +1,0 @@
-grafana.env
-secrets/*.token
-secrets/*.key
-secrets/*.pem
