@@ -110,9 +110,7 @@ setup_node() {
         misc/tailscale/default.tags.list \
         misc/cluster/papita-node-qdevice-client.sh \
         misc/cluster/papita-cluster-quorum-ha.sh \
-        misc/monitoring/papita-sync-k8s-monitor.sh \
         misc/monitoring/papita-pve-node-exporter.sh \
-        misc/monitoring/k8s-monitor/docker-compose.yml \
         python/misc/cluster/discover_hosts.py \
         python/datafiles/default.hosts.list; do
         if ! ssh "${SSH_COMMON_OPTS[@]}" "$TARGET_USERNAME@$IP_ADDRESS" \
@@ -538,51 +536,13 @@ setup_monitoring() {
 
     _deploy_monitoring_bundle_to "$IP_ADDRESS"
 
-    fw_script="${TARGET_REMOTE_PATH}/deploy/misc/monitoring/papita-k8s-monitor-ct-firewall.sh"
-    sync_script="${TARGET_REMOTE_PATH}/deploy/misc/monitoring/papita-sync-k8s-monitor.sh"
     remote_ne_cmd="if [ -f ${TARGET_REMOTE_PATH}/deploy/misc/monitoring/papita-pve-node-exporter.sh ]; then bash ${TARGET_REMOTE_PATH}/deploy/misc/monitoring/papita-pve-node-exporter.sh; else export DEBIAN_FRONTEND=noninteractive; apt-get update -qq; apt-get install -y prometheus-node-exporter; systemctl enable --now prometheus-node-exporter; echo node-exporter-inline \$(hostname -s) \$(systemctl is-active prometheus-node-exporter); fi"
 
     log "INFO" "Installing prometheus-node-exporter on all cluster members..."
     _pve_cluster_for_each_remote_ssh "$local_node" "$cluster_cfg_json" "$remote_ne_cmd" \
         _pve_cluster_monitoring_node_visitor
 
-    log "INFO" "Writing k8s-monitor CT guest firewall (231.fw) on ${local_node}..."
-    if ! ssh "${SSH_COMMON_OPTS[@]}" "$TARGET_USERNAME@$IP_ADDRESS" "bash ${fw_script}"; then
-        log "ERROR" "papita-k8s-monitor-ct-firewall.sh failed on ${IP_ADDRESS}."
-        return 255
-    fi
-
-    ct_json=$(ssh "${SSH_COMMON_OPTS[@]}" "$TARGET_USERNAME@$IP_ADDRESS" \
-        "pvesh get /cluster/resources --type vm --output-format json 2>/dev/null" || true)
-    if [[ -z "$ct_json" ]] || ! jq -e . >/dev/null 2>&1 <<<"$ct_json"; then
-        ct_json="[]"
-    else
-        ct_json=$(jq 'if type == "object" and ((.data | type) == "array") then .data elif type == "array" then . else [] end' <<<"$ct_json")
-    fi
-    ct_node=$(jq -r --arg vmid "${PAPITA_K8S_MONITOR_VMID:-231}" \
-        '.[]? | select((.vmid|tonumber) == ($vmid|tonumber) and .type == "lxc") | .node' <<<"${ct_json}" | head -1)
-    if [[ -z "$ct_node" || "$ct_node" == "null" ]]; then
-        log "ERROR" "Could not find LXC ${PAPITA_K8S_MONITOR_VMID:-231} in cluster resources."
-        return 255
-    fi
-    if [[ "$ct_node" == "$local_node" ]]; then
-        ct_host="$IP_ADDRESS"
-    else
-        ct_host=$(_pve_cluster_ring0_addr_for_node "$ct_node" "$cluster_cfg_json")
-        if [[ -z "$ct_host" ]]; then
-            log "ERROR" "No ring0_addr for CT host ${ct_node}."
-            return 255
-        fi
-        _deploy_monitoring_bundle_to "$ct_host"
-    fi
-
-    log "INFO" "Syncing Prometheus/Alertmanager stack into CT ${PAPITA_K8S_MONITOR_VMID:-231} on ${ct_node} (${ct_host})..."
-    if ! ssh "${SSH_COMMON_OPTS[@]}" "$TARGET_USERNAME@$ct_host" "bash ${sync_script}"; then
-        log "ERROR" "papita-sync-k8s-monitor.sh failed on ${ct_host}."
-        return 255
-    fi
-
-    log "INFO" "setup-monitoring completed. Prometheus: http://172.16.20.11:9090  Grafana (QDevice Pi): http://172.16.0.99:3000"
+    log "INFO" "setup-monitoring completed (node-exporter only; CT 231 k8s-monitor retired in P5)."
     return 0
 }
 
