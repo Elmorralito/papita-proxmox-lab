@@ -84,7 +84,6 @@ Prerequisites
   Replaces superseded tag:server-node → whole LAN :8006 grant with main-only rule.
 
     tag:auth-client              → LAN_CIDR                    *
-    tag:pfsense-oldtimers-client → LAN_CIDR                    *
     tag:private-node             → LAN_CIDR                    *
     tag:private-node             → MAIN_PVE_LAN_IP/32          tcp:8006, tcp:22
     tag:pve-oldtimers-cluster    → LAN_CIDR                    *
@@ -93,9 +92,9 @@ Prerequisites
     LAN_CIDR                     → tag:private-node            *
     tag:private-node             → MAIN_PVE_TAILSCALE_NAME     tcp:8006, tcp:22  (if set)
 
-  tagOwners ensured for: tag:auth-client, tag:pfsense-oldtimers-client,
-  tag:pfsense-lan-router, tag:private-node, tag:pve-oldtimers-cluster,
-  tag:server-node (each default owner: autogroup:admin if missing).
+  tagOwners ensured for: tag:auth-client, tag:pfsense-lan-router,
+  tag:private-node, tag:pve-oldtimers-cluster, tag:server-node (each default
+  owner: autogroup:admin if missing).
 
   autoApprovers.routes: LAN_CIDR appended for tag:pfsense-lan-router only
   (PVE workers do not advertise routes; avoid dual routers).

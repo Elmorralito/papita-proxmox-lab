@@ -160,7 +160,6 @@ main_ip = f"{main_lan}/32"
 tag_owners = acl.setdefault("tagOwners", {})
 for tag in (
     "tag:auth-client",
-    "tag:pfsense-oldtimers-client",
     "tag:pfsense-lan-router",
     "tag:private-node",
     "tag:pve-oldtimers-cluster",
@@ -170,7 +169,6 @@ for tag in (
 
 new_grants = [
     {"src": ["tag:auth-client"], "dst": [lan], "ip": ["*"]},
-    {"src": ["tag:pfsense-oldtimers-client"], "dst": [lan], "ip": ["*"]},
     {"src": ["tag:private-node"], "dst": [lan], "ip": ["*"]},
     {"src": ["tag:private-node"], "dst": [main_ip], "ip": ["tcp:8006", "tcp:22"]},
     {"src": ["tag:pve-oldtimers-cluster"], "dst": [lan], "ip": ["*"]},
