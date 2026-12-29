@@ -38,7 +38,19 @@ def _consume_digest(digest: str) -> None:
 def _plan_payload(command: str) -> dict[str, Any]:
     plan = evaluate_command(command)
     settings = get_settings()
-    _issue_digest(plan.digest)
+    if plan.risk == "destructive":
+        next_steps = [
+            "Destructive commands are blocked in truenas_ssh_exec.",
+            "Use a dedicated guarded MCP tool (e.g. truenas_shutdown) or run manually over SSH.",
+        ]
+    else:
+        _issue_digest(plan.digest)
+        next_steps = [
+            "Review risk and command.",
+            "Call truenas_ssh_exec with the same command, plan_digest, reason, and confirm=true.",
+            "plan_digest is single-use and expires after 5 minutes.",
+            "Cursor hooks ask the human before exec unless TRUENAS_SSH_HITL=false.",
+        ]
     return {
         "command": plan.command,
         "argv": list(plan.argv),
@@ -49,12 +61,7 @@ def _plan_payload(command: str) -> dict[str, Any]:
         "ssh_ready": ssh_configured(settings),
         "hitl": settings.ssh_hitl,
         "ssh_user": settings.ssh_user,
-        "next_steps": [
-            "Review risk and command.",
-            "Call truenas_ssh_exec with the same command, plan_digest, reason, and confirm=true.",
-            "plan_digest is single-use and expires after 5 minutes.",
-            "Cursor hooks ask the human before exec unless TRUENAS_SSH_HITL=false.",
-        ],
+        "next_steps": next_steps,
     }
 
 
@@ -126,6 +133,12 @@ async def truenas_ssh_exec_impl(
             "truenas_ssh_exec",
             {**_plan_payload(parsed.command), "executed": False, "plan_only": True},
             duration_ms=duration_ms,
+        )
+
+    if plan.risk == "destructive":
+        raise ValueError(
+            "destructive commands are blocked in truenas_ssh_exec; use a dedicated guarded tool "
+            "(e.g. truenas_shutdown) or run manually over SSH."
         )
 
     require_confirm(parsed.confirm)

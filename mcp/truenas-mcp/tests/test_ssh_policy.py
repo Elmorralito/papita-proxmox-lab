@@ -221,3 +221,32 @@ async def test_status_hides_identity_path(tmp_path: Path) -> None:
 async def test_ssh_pair_required() -> None:
     with pytest.raises(ValueError, match="must be set together"):
         TnasSettings(host="truenas.example.internal", api_key="-".join(["test", "key"]), ssh_user="mcp_svcuser")
+
+
+def test_midclt_user_mutation_is_rejected() -> None:
+    for cmd in (
+        'midclt call user.create \'{"username":"pwn"}\'',
+        'midclt call user.update 1 \'{"sshpubkey":"..."}\'',
+        "midclt call service.start_extra",
+    ):
+        with pytest.raises(SshPolicyError, match="allowlist"):
+            evaluate_command(cmd)
+
+
+@pytest.mark.asyncio
+async def test_exec_blocks_destructive_commands_even_with_confirm_and_digest(tmp_path: Path) -> None:
+    init_context(_settings(tmp_path))
+    plan = json.loads(await truenas_ssh_plan_impl("midclt call system.reboot"))
+    assert plan["ok"] is True
+    assert plan["data"]["risk"] == "destructive"
+    digest = plan["data"]["plan_digest"]
+    blocked = json.loads(
+        await truenas_ssh_exec_impl(
+            "midclt call system.reboot",
+            confirm=True,
+            reason="reboot nas",
+            plan_digest=digest,
+        )
+    )
+    assert blocked["ok"] is False
+    assert "destructive commands are blocked" in blocked["error"]["message"]

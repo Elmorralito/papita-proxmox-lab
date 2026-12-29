@@ -94,18 +94,18 @@ MIDCLT_DESTRUCTIVE = frozenset(
         "boot.replace",
     }
 )
-MIDCLT_MUTATE_PREFIXES = (
-    "pool.dataset.create",
-    "pool.dataset.update",
-    "pool.scrub.scrub",
-    "sharing.nfs.update",
-    "alert.dismiss",
-    "service.start",
-    "service.stop",
-    "service.update",
-    "service.restart",
-    "user.update",
-    "user.create",
+MIDCLT_MUTATE_METHODS = frozenset(
+    {
+        "pool.dataset.create",
+        "pool.dataset.update",
+        "pool.scrub.scrub",
+        "sharing.nfs.update",
+        "alert.dismiss",
+        "service.start",
+        "service.stop",
+        "service.update",
+        "service.restart",
+    }
 )
 
 
@@ -176,7 +176,7 @@ def _classify_midclt(argv: tuple[str, ...]) -> tuple[str, tuple[str, ...]]:
         return "destructive", (f"midclt method {method} is destructive",)
     if method in MIDCLT_READ_PREFIXES:
         return "read", (f"midclt method {method} is read-only",)
-    if method in MIDCLT_MUTATE_PREFIXES or method.startswith(MIDCLT_MUTATE_PREFIXES):
+    if method in MIDCLT_MUTATE_METHODS:
         return "write", (f"midclt method {method} mutates NAS state",)
     raise SshPolicyError(f"midclt method {method} is not on the allowlist")
 

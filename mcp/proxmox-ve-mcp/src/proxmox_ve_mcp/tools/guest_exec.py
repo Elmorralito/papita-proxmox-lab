@@ -5,15 +5,15 @@ Runs an argv list through the QEMU guest agent (``POST .../agent/exec``) and pol
 involved. Commands run as root inside the guest, so the tool is classified ``write`` and
 requires ``confirm=true`` plus a ``reason``.
 
-Guardrails (a denylist, not a sandbox):
+Guardrails (strict allowlist):
 
-- Shells, interpreters, and wrappers (``sh``, ``python3``, ``env``, ``sudo``, ``find``, ...)
-  are refused, because they can run arbitrary code and bypass the denylist.
-- Host-destructive binaries (``reboot``, ``shutdown``, ``dd``, ``rm``, ``mkfs.*``, ...) and
-  dangerous subcommands (``systemctl reboot``, ``kubeadm reset``) are refused.
+- Only explicitly allowlisted read-only/diagnostic executables and subcommands are permitted.
+- Shells, interpreters, wrappers, file writers, and unlisted binaries (``sh``, ``python3``,
+  ``systemd-run``, ``tar``, ``sed``, ``tee``, ``cp``, ``chmod``, ``docker``, ``nsenter``,
+  ``curl``, ``wget``, ``git``, ``rm``, ``reboot``, ...) are refused by default.
 
-The real control is the API token ACL: grant the guest-agent privilege only on the VMs that
-need it (for example ``/vms/242``).
+The primary host control remains the API token ACL: grant ``VM.GuestAgent.Unrestricted``
+only on specific VMs that require it (never cluster-wide on ``/`` or ``/nodes``).
 """
 
 import asyncio
@@ -28,85 +28,128 @@ from proxmox_ve_mcp.tools.schemas import GuestExecInput
 
 POLL_INTERVAL_SEC = 1.0
 
-DENIED_EXECUTABLES = frozenset(
+# Strict allowlist of read-only diagnostic executables permitted via pve_guest_exec.
+ALLOWED_SIMPLE_EXECUTABLES = frozenset(
     {
-        "reboot",
-        "shutdown",
-        "poweroff",
-        "halt",
-        "init",
-        "telinit",
-        "kexec",
-        "dd",
-        "wipefs",
-        "fdisk",
-        "sfdisk",
-        "parted",
-        "rm",
-        "shred",
-        "truncate",
+        "uname",
+        "uptime",
+        "id",
+        "whoami",
+        "df",
+        "free",
+        "lsblk",
+        "ss",
     }
 )
-DENIED_PREFIXES = ("mkfs",)
-WRAPPER_PREFIXES = ("python", "perl", "ruby", "php", "lua")
-WRAPPER_EXECUTABLES = frozenset(
+ALLOWED_HOSTNAME_FLAGS = frozenset({"-a", "-A", "-d", "-f", "-i", "-I", "-s", "--fqdn", "--short", "--all-ip-addresses"})
+ALLOWED_DATE_FLAGS = frozenset({"-u", "--utc", "--universal", "-I", "--iso-8601", "-R", "--rfc-email"})
+ALLOWED_SYSTEMCTL_SUBCOMMANDS = frozenset(
+    {"is-active", "is-enabled", "is-failed", "status", "list-units", "list-timers", "show"}
+)
+DENIED_SYSTEMCTL_FLAGS = ("-H", "--host", "-M", "--machine", "--root")
+ALLOWED_IP_OBJECTS = frozenset({"addr", "address", "link", "route"})
+ALLOWED_IP_ACTIONS = frozenset({"show", "list", "get"})
+ALLOWED_JOURNALCTL_FLAGS = frozenset(
     {
-        "sh",
-        "bash",
-        "dash",
-        "zsh",
-        "ksh",
-        "fish",
-        "busybox",
-        "env",
-        "xargs",
-        "nohup",
-        "nice",
-        "timeout",
-        "stdbuf",
-        "sudo",
-        "su",
-        "python",
-        "python3",
-        "perl",
-        "ruby",
-        "node",
-        "php",
-        "lua",
-        "awk",
-        "gawk",
-        "mawk",
-        "find",
+        "--no-pager",
+        "-u",
+        "--unit",
+        "-n",
+        "--lines",
+        "--since",
+        "--until",
+        "-p",
+        "--priority",
+        "-b",
+        "--boot",
+        "-o",
+        "--output",
+        "-k",
+        "--dmesg",
+        "--utc",
+        "-q",
+        "--quiet",
     }
 )
-DENIED_SUBCOMMANDS: dict[str, frozenset[str]] = {
-    "systemctl": frozenset({"reboot", "poweroff", "halt", "kexec", "rescue", "emergency", "isolate"}),
-    "kubeadm": frozenset({"reset"}),
-}
+ALLOWED_SSH_KEYGEN_FLAGS = frozenset({"-l", "-lf", "-f", "-E"})
 
 
 def check_command_allowed(argv: list[str]) -> None:
-    """Reject argv lists that run shells, interpreters, or host-destructive commands.
+    """Enforce a strict read-only diagnostic allowlist for guest-agent argv execution.
 
     Args:
         argv: Command and arguments; ``argv[0]`` is the executable.
 
     Raises:
-        ValueError: When the executable or subcommand is denied.
+        ValueError: When the executable, flag, or subcommand is not on the allowlist.
     """
+    if not argv or not argv[0]:
+        raise ValueError("command must not be empty.")
     executable = PurePosixPath(argv[0]).name
-    if executable in WRAPPER_EXECUTABLES or executable.startswith(WRAPPER_PREFIXES):
-        raise ValueError(
-            f"'{executable}' is not allowed: shells, interpreters and wrappers bypass the argv "
-            "policy. Use a Bash runbook for that workflow."
-        )
-    if executable in DENIED_EXECUTABLES or executable.startswith(DENIED_PREFIXES):
-        raise ValueError(f"'{executable}' is denied by pve_guest_exec (host-destructive command).")
-    denied_subs = DENIED_SUBCOMMANDS.get(executable)
-    if denied_subs:
-        matched_sub = next((arg for arg in argv[1:] if arg in denied_subs), None)
-        if matched_sub is not None:
-            raise ValueError(f"'{executable} {matched_sub}' is denied by pve_guest_exec.")
+    args = argv[1:]
+
+    if executable in ALLOWED_SIMPLE_EXECUTABLES:
+        return
+
+    if executable == "hostname":
+        for arg in args:
+            if arg not in ALLOWED_HOSTNAME_FLAGS:
+                raise ValueError(f"'hostname' argument '{arg}' is not allowed (read-only flags only).")
+        return
+
+    if executable == "date":
+        for arg in args:
+            if arg.startswith("+") or arg in ALLOWED_DATE_FLAGS:
+                continue
+            raise ValueError(f"'date' argument '{arg}' is not allowed (read-only display only).")
+        return
+
+    if executable == "ssh-keygen":
+        if not args or not any(a in {"-l", "-lf"} for a in args):
+            raise ValueError("'ssh-keygen' is restricted to read-only fingerprint inspection (-l / -lf).")
+        for arg in args:
+            if arg.startswith("-") and arg not in ALLOWED_SSH_KEYGEN_FLAGS:
+                raise ValueError(f"'ssh-keygen' flag '{arg}' is not allowed.")
+        return
+
+    if executable == "systemctl":
+        for arg in args:
+            if any(arg == f or arg.startswith(f"{f}=") for f in DENIED_SYSTEMCTL_FLAGS):
+                raise ValueError(f"'systemctl' flag '{arg}' is not allowed.")
+        positional = [a for a in args if not a.startswith("-")]
+        if not positional or positional[0] not in ALLOWED_SYSTEMCTL_SUBCOMMANDS:
+            raise ValueError(
+                "'systemctl' subcommand is not on the pve_guest_exec allowlist "
+                f"(allowed: {', '.join(sorted(ALLOWED_SYSTEMCTL_SUBCOMMANDS))})."
+            )
+        return
+
+    if executable == "kubeadm":
+        positional = [a for a in args if not a.startswith("-")]
+        if positional != ["version"]:
+            raise ValueError("'kubeadm' is restricted to 'kubeadm version'.")
+        return
+
+    if executable == "ip":
+        positional = [a for a in args if not a.startswith("-")]
+        if not positional or positional[0] not in ALLOWED_IP_OBJECTS:
+            raise ValueError("'ip' object is not on the pve_guest_exec allowlist.")
+        if len(positional) >= 2 and positional[1] not in ALLOWED_IP_ACTIONS:
+            raise ValueError(f"'ip {positional[0]} {positional[1]}' is not allowed (read-only show/list/get only).")
+        return
+
+    if executable == "journalctl":
+        for arg in args:
+            if arg.startswith("-"):
+                flag = arg.split("=", 1)[0]
+                if flag not in ALLOWED_JOURNALCTL_FLAGS:
+                    raise ValueError(f"'journalctl' flag '{arg}' is not allowed.")
+        return
+
+    raise ValueError(
+        f"'{executable}' is not allowed: pve_guest_exec only permits allowlisted read-only "
+        "diagnostic commands. Use an explicit runbook for other workflows."
+    )
 
 
 async def _poll_exec(client: Any, node: str, vmid: int, pid: int, timeout_s: float) -> dict[str, Any]:
