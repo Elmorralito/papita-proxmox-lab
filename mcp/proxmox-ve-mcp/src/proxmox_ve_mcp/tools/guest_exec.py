@@ -28,27 +28,49 @@ from proxmox_ve_mcp.tools.schemas import GuestExecInput
 
 POLL_INTERVAL_SEC = 1.0
 
-# Strict allowlist of diagnostic executables permitted via pve_guest_exec.
+# Strict allowlist of read-only diagnostic executables permitted via pve_guest_exec.
 ALLOWED_SIMPLE_EXECUTABLES = frozenset(
     {
-        "hostname",
         "uname",
         "uptime",
         "id",
         "whoami",
-        "date",
         "df",
         "free",
         "lsblk",
         "ss",
     }
 )
-ALLOWED_SUBCOMMANDS: dict[str, frozenset[str]] = {
-    "systemctl": frozenset({"is-active", "is-enabled", "is-failed", "status", "list-units", "list-timers", "show"}),
-    "kubeadm": frozenset({"version"}),
-    "ip": frozenset({"addr", "address", "link", "route"}),
-    "journalctl": frozenset({"--no-pager", "-u", "-n", "--since", "-p", "--boot", "-b"}),
-}
+ALLOWED_HOSTNAME_FLAGS = frozenset({"-a", "-A", "-d", "-f", "-i", "-I", "-s", "--fqdn", "--short", "--all-ip-addresses"})
+ALLOWED_DATE_FLAGS = frozenset({"-u", "--utc", "--universal", "-I", "--iso-8601", "-R", "--rfc-email"})
+ALLOWED_SYSTEMCTL_SUBCOMMANDS = frozenset(
+    {"is-active", "is-enabled", "is-failed", "status", "list-units", "list-timers", "show"}
+)
+DENIED_SYSTEMCTL_FLAGS = ("-H", "--host", "-M", "--machine", "--root")
+ALLOWED_IP_OBJECTS = frozenset({"addr", "address", "link", "route"})
+ALLOWED_IP_ACTIONS = frozenset({"show", "list", "get"})
+ALLOWED_JOURNALCTL_FLAGS = frozenset(
+    {
+        "--no-pager",
+        "-u",
+        "--unit",
+        "-n",
+        "--lines",
+        "--since",
+        "--until",
+        "-p",
+        "--priority",
+        "-b",
+        "--boot",
+        "-o",
+        "--output",
+        "-k",
+        "--dmesg",
+        "--utc",
+        "-q",
+        "--quiet",
+    }
+)
 ALLOWED_SSH_KEYGEN_FLAGS = frozenset({"-l", "-lf", "-f", "-E"})
 
 
@@ -59,17 +81,30 @@ def check_command_allowed(argv: list[str]) -> None:
         argv: Command and arguments; ``argv[0]`` is the executable.
 
     Raises:
-        ValueError: When the executable or subcommand is not on the allowlist.
+        ValueError: When the executable, flag, or subcommand is not on the allowlist.
     """
     if not argv or not argv[0]:
         raise ValueError("command must not be empty.")
     executable = PurePosixPath(argv[0]).name
+    args = argv[1:]
 
     if executable in ALLOWED_SIMPLE_EXECUTABLES:
         return
 
+    if executable == "hostname":
+        for arg in args:
+            if arg not in ALLOWED_HOSTNAME_FLAGS:
+                raise ValueError(f"'hostname' argument '{arg}' is not allowed (read-only flags only).")
+        return
+
+    if executable == "date":
+        for arg in args:
+            if arg.startswith("+") or arg in ALLOWED_DATE_FLAGS:
+                continue
+            raise ValueError(f"'date' argument '{arg}' is not allowed (read-only display only).")
+        return
+
     if executable == "ssh-keygen":
-        args = argv[1:]
         if not args or not any(a in {"-l", "-lf"} for a in args):
             raise ValueError("'ssh-keygen' is restricted to read-only fingerprint inspection (-l / -lf).")
         for arg in args:
@@ -77,19 +112,38 @@ def check_command_allowed(argv: list[str]) -> None:
                 raise ValueError(f"'ssh-keygen' flag '{arg}' is not allowed.")
         return
 
-    allowed_subs = ALLOWED_SUBCOMMANDS.get(executable)
-    if allowed_subs is not None:
-        args = argv[1:]
-        if executable == "journalctl":
-            if any(a in {"--vacuum-size", "--vacuum-time", "--vacuum-files", "--flush", "--rotate"} for a in args):
-                raise ValueError("'journalctl' mutating flags are not allowed.")
-            return
+    if executable == "systemctl":
+        for arg in args:
+            if any(arg == f or arg.startswith(f"{f}=") for f in DENIED_SYSTEMCTL_FLAGS):
+                raise ValueError(f"'systemctl' flag '{arg}' is not allowed.")
         positional = [a for a in args if not a.startswith("-")]
-        if not positional or positional[0] not in allowed_subs:
+        if not positional or positional[0] not in ALLOWED_SYSTEMCTL_SUBCOMMANDS:
             raise ValueError(
-                f"'{executable}' subcommand is not on the pve_guest_exec allowlist "
-                f"(allowed: {', '.join(sorted(allowed_subs))})."
+                "'systemctl' subcommand is not on the pve_guest_exec allowlist "
+                f"(allowed: {', '.join(sorted(ALLOWED_SYSTEMCTL_SUBCOMMANDS))})."
             )
+        return
+
+    if executable == "kubeadm":
+        positional = [a for a in args if not a.startswith("-")]
+        if positional != ["version"]:
+            raise ValueError("'kubeadm' is restricted to 'kubeadm version'.")
+        return
+
+    if executable == "ip":
+        positional = [a for a in args if not a.startswith("-")]
+        if not positional or positional[0] not in ALLOWED_IP_OBJECTS:
+            raise ValueError("'ip' object is not on the pve_guest_exec allowlist.")
+        if len(positional) >= 2 and positional[1] not in ALLOWED_IP_ACTIONS:
+            raise ValueError(f"'ip {positional[0]} {positional[1]}' is not allowed (read-only show/list/get only).")
+        return
+
+    if executable == "journalctl":
+        for arg in args:
+            if arg.startswith("-"):
+                flag = arg.split("=", 1)[0]
+                if flag not in ALLOWED_JOURNALCTL_FLAGS:
+                    raise ValueError(f"'journalctl' flag '{arg}' is not allowed.")
         return
 
     raise ValueError(

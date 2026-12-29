@@ -78,6 +78,13 @@ async def test_guest_exec_rejects_shell_before_any_http(init_pve) -> None:
         ["nsenter", "-t", "1", "-m"],
         ["curl", "https://example.com"],
         ["ssh-keygen", "-t", "ed25519", "-f", "/root/.ssh/id_ed25519"],
+        ["hostname", "evil-host"],
+        ["hostname", "-F", "/etc/hostname"],
+        ["date", "-s", "2020-01-01"],
+        ["ip", "link", "set", "eth0", "down"],
+        ["ip", "route", "del", "default"],
+        ["systemctl", "-H", "root@other", "status", "ssh"],
+        ["journalctl", "--relinquish-var"],
     ],
 )
 def test_denied_commands(argv: list[str]) -> None:
