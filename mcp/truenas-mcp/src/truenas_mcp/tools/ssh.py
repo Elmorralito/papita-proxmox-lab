@@ -128,6 +128,12 @@ async def truenas_ssh_exec_impl(
             duration_ms=duration_ms,
         )
 
+    if plan.risk == "destructive":
+        raise ValueError(
+            "destructive commands are blocked in truenas_ssh_exec; use a dedicated guarded tool "
+            "(e.g. truenas_shutdown) or run manually over SSH."
+        )
+
     require_confirm(parsed.confirm)
     if len(parsed.reason.strip()) < 3:
         raise ValueError("reason must be at least 3 characters")
